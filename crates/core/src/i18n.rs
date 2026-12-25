@@ -89,14 +89,18 @@ const DAYS_PL: [&str; 7] = ["poniedziałek", "wtorek", "środa", "czwartek", "pi
 const SHORT_PL: [&str; 7] = ["pon.", "wt.", "śr.", "czw.", "pt.", "sob.", "niedz."];
 
 pub fn weekday(w: usize) -> &'static str {
-    if polish() {
+    if russian() {
+        ["понедельник", "вторник", "среда", "четверг", "пятница", "суббота", "воскресенье"][w % 7]
+    } else if polish() {
         DAYS_PL[w % 7]
     } else {
         DAYS[w % 7]
     }
 }
 pub fn weekday_short(w: usize) -> &'static str {
-    if polish() {
+    if russian() {
+        ["пн", "вт", "ср", "чт", "пт", "сб", "вс"][w % 7]
+    } else if polish() {
         SHORT_PL[w % 7]
     } else {
         &DAYS[w % 7][..3]
@@ -104,7 +108,9 @@ pub fn weekday_short(w: usize) -> &'static str {
 }
 pub fn month(m: u8) -> &'static str {
     let i = (m.max(1) as usize - 1) % 12;
-    if polish() {
+    if russian() {
+        ["Январь", "Февраль", "Март", "Апрель", "Май", "Июнь", "Июль", "Август", "Сентябрь", "Октябрь", "Ноябрь", "Декабрь"][i]
+    } else if polish() {
         MONTHS_PL_NOM[i]
     } else {
         MONTHS[i]
@@ -118,7 +124,9 @@ pub fn capital(s: &str) -> String {
 /// `Thursday, December 24` / `czwartek, 24 grudnia`.
 pub fn long_date(d: crate::date::Date) -> String {
     let i = (d.m.max(1) as usize - 1) % 12;
-    if polish() {
+    if russian() {
+        format!("{}, {} {}", weekday(d.weekday()), d.d, ["января", "февраля", "марта", "апреля", "мая", "июня", "июля", "августа", "сентября", "октября", "ноября", "декабря"][i])
+    } else if polish() {
         format!("{}, {} {}", weekday(d.weekday()), d.d, MONTHS_PL[i])
     } else {
         format!("{}, {} {}", weekday(d.weekday()), MONTHS[i], d.d)
