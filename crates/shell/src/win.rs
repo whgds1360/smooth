@@ -270,11 +270,25 @@ pub fn wait_in_tray(host: isize) -> Result<bool> {
         for (dst, src) in data.szTip.iter_mut().zip("Smooth".encode_utf16()) {
             *dst = src;
         }
-        Shell_NotifyIconW(NIM_ADD, &data).ok()?;
+        // Explorer may still be starting at sign-in. Keep the host responsive
+        // to a second launch and --quit while the notification area comes up.
+        const RETRY: usize = 2;
+        let register = || {
+            if Shell_NotifyIconW(NIM_ADD, &data).as_bool() {
+                let _ = KillTimer(Some(hwnd(host)), RETRY);
+            } else {
+                SetTimer(Some(hwnd(host)), RETRY, 3000, None);
+            }
+        };
+        register();
         let mut msg = MSG::default();
         let show = 'wait: loop {
             if GetMessageW(&mut msg, None, 0, 0).0 <= 0 {
                 break false;
+            }
+            if msg.hwnd == hwnd(host) && msg.message == WM_TIMER && msg.wParam.0 == RETRY {
+                register();
+                continue;
             }
             let _ = TranslateMessage(&msg);
             DispatchMessageW(&msg);
@@ -282,11 +296,12 @@ pub fn wait_in_tray(host: isize) -> Result<bool> {
                 match event {
                     Ev::Call(Call::Show) => break 'wait true,
                     Ev::Call(Call::Quit) | Ev::Ending => break 'wait false,
-                    Ev::Explorer => { let _ = Shell_NotifyIconW(NIM_ADD, &data); }
+                    Ev::Explorer => register(),
                     _ => {}
                 }
             }
         };
+        let _ = KillTimer(Some(hwnd(host)), RETRY);
         let _ = Shell_NotifyIconW(NIM_DELETE, &data);
         Ok(show)
     }
