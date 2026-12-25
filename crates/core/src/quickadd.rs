@@ -113,9 +113,9 @@ pub fn duration(text: &str) -> Option<i64> {
             return Some(());
         }
         let k = match unit.as_str() {
-            "h" | "hr" | "hour" | "hours" | "godz" | "g" => 3600,
-            "m" | "min" | "mins" | "minutes" | "minut" => 60,
-            "s" | "sec" | "secs" | "sek" => 1,
+            "h" | "hr" | "hour" | "hours" | "ч" | "час" | "часа" | "часов" | "godz" | "g" => 3600,
+            "m" | "min" | "mins" | "minutes" | "minut" | "м" | "мин" | "минут" | "минуту" | "минуты" => 60,
+            "s" | "sec" | "secs" | "sek" | "с" | "сек" | "секунд" | "секунду" | "секунды" => 1,
             _ => return None,
         };
         let secs = (num.replace(',', ".").parse::<f64>().ok()? * k as f64).round();
@@ -154,6 +154,7 @@ mod tests {
         let p = |s: &str| parse(s, t).map(|e| (e.title, e.day, e.minutes));
         assert_eq!(p("Dentist 3pm"), Some(("Dentist".into(), t, Some(900))));
         assert_eq!(p("Dentist at 3 pm tomorrow"), Some(("Dentist".into(), t.add(1), Some(900))));
+        assert_eq!(duration("1 ч 30 мин"), Some(5400));
         assert_eq!(p("Встреча завтра в 15:30"), Some(("Встреча".into(), t.add(1), Some(930))));
         assert_eq!(p("Dentysta jutro o 15:30"), Some(("Dentysta".into(), t.add(1), Some(930))));
         assert_eq!(p("Call Sam on Friday"), Some(("Call Sam".into(), t.add(1), None)));
