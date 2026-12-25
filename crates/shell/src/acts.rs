@@ -66,9 +66,12 @@ impl App {
             Act::Pin(id) => {
                 let mut v = self.st.pins().to_vec();
                 if !v.contains(&id) {
-                    v.push(id);
+                    v.push(id.clone());
                 }
-                self.set(|c| c.bar.pins = Some(v));
+                self.set(|c| {
+                    c.bar.hidden_apps.retain(|p| p != &id);
+                    c.bar.pins = Some(v);
+                });
             }
             Act::Unpin(id) => {
                 let mut v = self.st.pins().to_vec();

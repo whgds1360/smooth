@@ -1301,11 +1301,21 @@ impl App {
         }
         let pairs: Vec<(isize, String)> = list.iter().map(|w| (w.hwnd, owner[&w.hwnd].clone())).collect();
         let pins = st.pins().to_vec();
-        if st.cfg.bar.pins.is_none() && self.pins_were != pins {
-            // The taskbar's pins arrive after the first look at the windows, and again with better ids. An arrangement
-            // of one's own is in the settings.
-            smooth_core::tasks::pins_first(&mut st.order, &pins);
+        if self.pins_were != pins {
+            // Running apps already have slots, sometimes in overflow. Reorder
+            // on a new pin, without interrupting drag and drop on every refresh.
+            if st.cfg.bar.pins.is_none() || pins.iter().any(|id| !self.pins_were.contains(id)) {
+                smooth_core::tasks::pins_first(&mut st.order, &pins);
+            }
+            let mut icons = st.icons.borrow_mut();
+            for id in pins.iter().filter(|id| !self.pins_were.contains(id)) {
+                let key = st.cfg.bar.icons.get(id).unwrap_or(id);
+                if matches!(icons.get(key), Some(None)) {
+                    icons.remove(key);
+                }
+            }
             self.pins_were.clone_from(&pins);
+            self.dirty |= topic::APPS | topic::ICONS;
         }
         let tasks = smooth_core::tasks::arrange(&mut st.order, &pins, &pairs, &st.cfg.bar.hidden_apps);
         for id in owner.values() {

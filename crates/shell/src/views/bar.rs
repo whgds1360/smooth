@@ -445,10 +445,17 @@ fn apps(f: &mut Flow, st: &State, ctx: Ctx) {
             s.pic = s.drag.clone();
             let icon = rect(r.cx() - ICON / 2.0, r.cy() - ICON / 2.0 - 1.0, ICON, ICON);
             let key = st.cfg.bar.icons.get(&t.id).unwrap_or(&t.id);
-            let draw = match ui.st.icon(key) {
+            let bitmap = ui.st.icon(key).or_else(|| {
+                let window = st.wins.iter().find(|w| t.windows.contains(&w.hwnd) && !w.exe.is_empty())?;
+                ui.st.icon(&window.exe)
+            });
+            let draw = match bitmap {
                 Some(b) => Drawn::Icon(b, 1.0),
                 None => Drawn::Letter(name),
             };
+            if t.pinned && !t.windows.is_empty() {
+                ui.p.icon(g::PIN, rect(r.right() - 9.0, r.y + 2.0, 9.0, 9.0), 8.0, c.accent);
+            }
             ui.out.sprites.push(Sprite { key: t.id.clone(), r: icon, draw, magnify: true });
             if !t.windows.is_empty() {
                 let w = if on {

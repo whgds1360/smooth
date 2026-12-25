@@ -142,6 +142,18 @@ mod tests {
         assert_eq!(to_show(&[1, 2], 2), Some(2));
     }
     #[test]
+    fn pin_running_app_promotes_its_existing_windows_immediately() {
+        let mut order = s(&["a", "x", "y", "b"]);
+        let windows = [(1, "b".into()), (2, "x".into()), (3, "b".into()), (4, "y".into())];
+        let pins = s(&["a", "b"]);
+        pins_first(&mut order, &pins);
+        let list = arrange(&mut order, &pins, &windows, &[]);
+        assert_eq!(list.len(), 4);
+        assert_eq!(list[1], Task { id: "b".into(), windows: vec![1, 3], pinned: true });
+        assert_eq!(arrange(&mut order, &pins, &[], &[])[1].id, "b");
+    }
+
+    #[test]
     fn pins_first_then_open_ones() {
         let mut o = vec![];
         let w = [(1, "x".to_string()), (2, "b".into()), (3, "y".into()), (4, "x".into())];
