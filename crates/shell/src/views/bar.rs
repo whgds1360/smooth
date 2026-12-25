@@ -236,9 +236,10 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
         Island::Pill => return pill(f, st),
         Island::Apps => return apps(f, st, ctx),
         Island::Tray => {
-            f.gap(12.0);
-            f.icon(if st.cfg.bar.edge == smooth_core::config::Edge::Bottom { g::UP } else { g::DOWN }, 14.0, c.text);
-            f.gap(12.0);
+            let scale = st.cfg.bar.tray_size.factor();
+            f.gap(12.0 * scale);
+            f.icon(if st.cfg.bar.edge == smooth_core::config::Edge::Bottom { g::UP } else { g::DOWN }, 14.0 * scale, c.text);
+            f.gap(12.0 * scale);
             return;
         }
         Island::Status => {

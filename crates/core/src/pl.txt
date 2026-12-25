@@ -490,3 +490,4 @@ Center = Środek
 Right = Z prawej
 Spread = Rozłóż
 All islands = Wszystkie wyspy
+Tray size = Rozmiar zasobnika

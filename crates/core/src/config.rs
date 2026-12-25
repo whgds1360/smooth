@@ -163,6 +163,7 @@ pub struct Look {
 pub struct Bar {
     pub edge: Edge,
     pub order: Vec<Island>,
+    pub tray_size: Size,
     pub hide_pill: bool,
     pub alignment: BTreeMap<Island, BarAlign>,
     pub all_screens: bool,
@@ -295,6 +296,7 @@ impl Default for Bar {
         use Island::*;
         Self {
             edge: Edge::Bottom,
+            tray_size: Size::Normal,
             hide_pill: false,
             alignment: BTreeMap::new(),
             order: vec![Disk, Memory, Cpu, Status, Pill, Apps, Ai],
@@ -425,6 +427,7 @@ mod tests {
     #[test]
     fn round_trip() {
         let mut c = Config::default();
+        c.bar.tray_size = Size::Large;
         c.bar.hide_pill = true;
         c.bar.order.push(Island::Tray);
         c.bar.alignment.insert(Island::Status, BarAlign::Right);

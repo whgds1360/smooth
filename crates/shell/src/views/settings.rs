@@ -247,6 +247,7 @@ fn rows(l: &mut List, p: Page) {
                     c.bar.order.insert(at, Island::Tray);
                 }
             })));
+            l.pick(tr("Tray size"), "", picks!(cfg.bar.tray_size, bar.tray_size; tr("Small") => Size::Small, tr("Normal") => Size::Normal, tr("Large") => Size::Large, tr("Larger") => Size::Larger));
             l.section(tr("Islands"));
             l.note(tr("Drag islands along the bar to arrange them."));
             for i in Island::ALL.iter().copied().filter(|i| !i.fixed() && *i != Island::Tray) {

@@ -31,12 +31,13 @@ fn brightness_never_controls_a_different_screen() {
 }
 
 pub fn size(st: &State, ctx: Ctx, q: Quick) -> (f32, f32) {
+    let scale = st.cfg.bar.tray_size.factor();
     let h = match q {
-        Quick::Tray => return (W, (PAD * 2.0 + 36.0 + tray(st).len().div_ceil(TRAY_COLS).max(1) as f32 * 42.0).min(ctx.h - 100.0)),
+        Quick::Tray => return ((W - PAD * 2.0) * scale + PAD * 2.0, (PAD * 2.0 + tray(st).len().div_ceil(TRAY_COLS).max(1) as f32 * 42.0 * scale).min(ctx.h - 100.0)),
         Quick::Main => {
             let sliders = 1.0 + brightness(st, ctx).is_some() as u8 as f32;
             let n = if st.cfg.bar.order.contains(&Island::Tray) { 0.0 } else { tray(st).len().div_ceil(TRAY_COLS) as f32 };
-            PAD * 2.0 + 2.0 * 62.0 + 8.0 + 12.0 + sliders * 48.0 + 2.0 * 66.0 + 8.0 + 12.0 + if n > 0.0 { 28.0 + n * 42.0 + 8.0 } else { 0.0 } + 36.0
+            PAD * 2.0 + 2.0 * 62.0 + 8.0 + 12.0 + sliders * 48.0 + 2.0 * 66.0 + 8.0 + 12.0 + if n > 0.0 { n * 42.0 * scale + 8.0 } else { 0.0 } + 36.0
         }
         Quick::Wifi | Quick::Bluetooth => 440.0,
         Quick::Sound => (PAD * 2.0 + 48.0 + 28.0 + st.sound.devices.len() as f32 * 44.0 + 44.0 + st.sound.sessions.len().max(1) as f32 * 56.0).min(620.0),
@@ -53,7 +54,7 @@ pub fn draw(ui: &mut Ui, q: Quick) {
             if rows == 0 {
                 ui.center(tr("Nothing here yet"), a, 13.0, 400, ui.c.dim);
             } else {
-                ui.out.body = Some((a, 36.0 + rows as f32 * 42.0));
+                ui.out.body = Some((a, rows as f32 * 42.0 * ui.st.cfg.bar.tray_size.factor()));
             }
         }
         Quick::Main => main(ui, a),
@@ -122,19 +123,19 @@ pub fn mode_name(m: Mode) -> &'static str {
 }
 
 fn tray_icons(ui: &mut Ui, a: &mut Rect) {
-    let (st, c) = (ui.st, ui.c);
+    let st = ui.st;
+    let scale = st.cfg.bar.tray_size.factor();
     let icons = tray(st);
     if !icons.is_empty() {
-        ui.text(tr("In the background"), a.cut_top(28.0).inset(4.0, 0.0), 12.5, 600, c.dim);
         for row in icons.chunks(TRAY_COLS) {
-            for (i, r) in row.iter().zip(a.cut_top(42.0).columns(TRAY_COLS, 0.0)) {
+            for (i, r) in row.iter().zip(a.cut_top(42.0 * scale).columns(TRAY_COLS, 0.0)) {
                 let t = &st.tray[*i];
-                let q = r.center(38.0, 38.0);
+                let q = r.inset(2.0, 2.0);
                 let tip = if t.tip.is_empty() { tr("App in the background").to_string() } else { t.tip.replace(['\r', '\n'], " ") };
                 let s = ui.spot(q, &tip, 11.0, Act::Tray(*i));
                 s.alt = Act::TrayMenu(*i);
                 s.tip = Some(tip);
-                ui.picture(&IconRef::File(format!("tray:{i}")), q.center(16.0, 16.0));
+                ui.picture(&IconRef::File(format!("tray:{i}")), q.center(16.0 * scale, 16.0 * scale));
             }
         }
         a.cut_top(8.0);

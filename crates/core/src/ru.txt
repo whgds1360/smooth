@@ -490,3 +490,4 @@ Center = По центру
 Right = Справа
 Spread = По ширине
 All islands = Все островки
+Tray size = Размер трея
