@@ -238,10 +238,7 @@ fn rows(l: &mut List, p: Page) {
                 Hide::Covered => l.note(tr("The bar leaves while a window reaches it. The pill still comes out for notifications, codes and the volume.")),
                 Hide::Always => l.note(tr("The pill still comes out for notifications, codes and the volume.")),
             }
-            l.toggle(tr("Clock and status on the right"), "", cfg.bar.align(Island::Status) == BarAlign::Right, |c| {
-                let align = if c.bar.align(Island::Status) == BarAlign::Right { BarAlign::Center } else { BarAlign::Right };
-                c.bar.alignment.insert(Island::Status, align);
-            });
+            l.toggle(tr("Pill"), "", !cfg.bar.hide_pill, |c| c.bar.hide_pill ^= true);
             l.switch(tr("System tray"), "", cfg.bar.order.contains(&Island::Tray), Act::Set(Rc::new(|c| {
                 if c.bar.order.contains(&Island::Tray) {
                     c.bar.order.retain(|i| *i != Island::Tray);
@@ -267,7 +264,7 @@ fn rows(l: &mut List, p: Page) {
         Page::Alignment => {
             l.note(tr("Spread shares the free space between islands."));
             let choices = [(tr("Left"), BarAlign::Left), (tr("Center"), BarAlign::Center), (tr("Right"), BarAlign::Right), (tr("Spread"), BarAlign::Spread)];
-            for target in std::iter::once(None).chain(cfg.bar.order.iter().copied().map(Some)) {
+            for target in std::iter::once(None).chain(cfg.bar.order.iter().copied().filter(|i| !cfg.bar.hide_pill || *i != Island::Pill).map(Some)) {
                 let items = choices.map(|(label, align)| {
                     let active = target.map_or_else(|| cfg.bar.order.iter().all(|i| cfg.bar.align(*i) == align), |i| cfg.bar.align(i) == align);
                     let set: Change = Rc::new(move |c| {

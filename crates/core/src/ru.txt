@@ -483,7 +483,6 @@ Needs “Remember what I copy”, under Privacy = Включите «Запом�
 Screenshots = Снимки экрана
 They wait in the pill for a moment, to be dragged where you need them = Ненадолго остаются в капсуле, откуда их можно перетащить
 System tray = Системный трей
-Clock and status on the right = Часы и статус справа
 Alignment = Выравнивание
 Spread shares the free space between islands. = Режим «По ширине» распределяет свободное место между островками.
 Left = Слева

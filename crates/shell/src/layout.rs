@@ -56,6 +56,10 @@ pub fn islands(st: &State, sh: &Shared, ctx: &mut Ctx, grown: Option<(Island, (f
     let order = &st.cfg.bar.order;
     let mid = order.iter().position(|i| *i == Island::Pill).unwrap_or(0);
     let mut items: Vec<_> = order.iter().map(|i| Item { kind: *i, w: if *i == Island::Apps { 0.0 } else { bar::size(st, sh, *ctx, *i).0 } }).collect();
+    // A hidden pill still anchors Start and the other panels opened by a key.
+    if st.cfg.bar.hide_pill && !matches!(grown, Some((Island::Pill, _))) {
+        items.retain(|i| i.kind != Island::Pill);
+    }
     // The apps take what the others leave.
     let n = st.tasks.len();
     loop {
@@ -148,6 +152,14 @@ mod tests {
                 }
             }
         }
+    }
+    #[test]
+    fn a_hidden_pill_can_still_open_start() {
+        let sh = shared();
+        let (mut ctx, mut st) = screen(1366.0, 768.0);
+        st.cfg.bar.hide_pill = true;
+        assert!(!islands(&st, &sh, &mut ctx, None).iter().any(|p| p.0 == Island::Pill));
+        assert!(islands(&st, &sh, &mut ctx, Some((Island::Pill, (456.0, 500.0)))).iter().any(|p| p.0 == Island::Pill));
     }
     #[test]
     fn alignment_keeps_the_clock_at_the_edge() {
