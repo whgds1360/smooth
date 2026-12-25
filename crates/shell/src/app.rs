@@ -573,6 +573,10 @@ impl App {
             }
             Tick::Haul => self.haul(),
             Tick::Look => {
+                let look = &self.st.cfg.look;
+                if look.transparent_explorer || look.transparent_console {
+                    self.opacity.sync(&self.st.wins, look.transparent_explorer, look.transparent_console);
+                }
                 self.look_around();
                 self.after(Tick::Look, 2000);
             }
@@ -1279,10 +1283,10 @@ impl App {
     /// Read the list of windows and match them with apps.
     pub fn windows(&mut self) {
         let list = self.lister.list();
-        self.opacity.sync(&list, self.st.cfg.look.transparent_explorer, self.st.cfg.look.transparent_console);
         if !self.run.trial {
             self.accents.sync(&list, &self.st.cfg.look, self.st.accent, self.st.pal.solid);
         }
+        self.opacity.sync(&list, self.st.cfg.look.transparent_explorer, self.st.cfg.look.transparent_console);
         let st = &mut self.st;
         let apps: Vec<(&str, &str)> = st.apps.iter().map(|a| (a.id.as_str(), a.target.as_str())).collect();
         let mut owner = HashMap::new();

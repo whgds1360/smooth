@@ -19,6 +19,26 @@ struct Original {
 }
 
 impl Original {
+    // Explorer can rebuild its frame without replacing the HWND. Keep the
+    // original attributes for restoration even when it resets our alpha.
+    fn refresh(&self, h: HWND) {
+        unsafe {
+            let style = GetWindowLongW(h, GWL_EXSTYLE);
+            let layered = WS_EX_LAYERED.0 as i32;
+            if style & layered == 0 {
+                SetWindowLongW(h, GWL_EXSTYLE, style | layered);
+                if SetLayeredWindowAttributes(h, self.key, ALPHA, self.flags | LWA_ALPHA).is_err() {
+                    SetWindowLongW(h, GWL_EXSTYLE, style);
+                }
+                return;
+            }
+            let (mut alpha, mut key, mut flags) = (255, COLORREF(0), LAYERED_WINDOW_ATTRIBUTES_FLAGS::default());
+            if GetLayeredWindowAttributes(h, Some(&mut key), Some(&mut alpha), Some(&mut flags)).is_ok() && (!flags.contains(LWA_ALPHA) || alpha > ALPHA) {
+                let _ = SetLayeredWindowAttributes(h, key, ALPHA, flags | LWA_ALPHA);
+            }
+        }
+    }
+
     fn apply(h: HWND) -> Option<Self> {
         unsafe {
             let style = GetWindowLongW(h, GWL_EXSTYLE);
@@ -73,6 +93,7 @@ impl Opacity {
                 return false;
             }
             if wanted(&class(h), explorer, console) {
+                old.refresh(h);
                 return true;
             }
             old.restore(h);
@@ -81,12 +102,31 @@ impl Opacity {
         if !explorer && !console {
             return;
         }
+        // A folder window can still have an empty title or an owner when
+        // the shell sends its creation event, so it may be absent from list.
+        if explorer {
+            for name in [w!("CabinetWClass"), w!("ExploreWClass")] {
+                let mut after = None;
+                while let Ok(h) = unsafe { FindWindowExW(None, after, name, None) } {
+                    after = Some(h);
+                    if unsafe { IsWindowVisible(h).as_bool() } {
+                        self.track(h);
+                    }
+                }
+            }
+        }
         for w in list {
             let h = hwnd(w.hwnd);
-            if !self.0.contains_key(&w.hwnd) && wanted(&class(h), explorer, console) {
-                if let Some(old) = Original::apply(h) {
-                    self.0.insert(w.hwnd, old);
-                }
+            if console && wanted(&class(h), false, true) {
+                self.track(h);
+            }
+        }
+    }
+
+    fn track(&mut self, h: HWND) {
+        if let std::collections::hash_map::Entry::Vacant(slot) = self.0.entry(id(h)) {
+            if let Some(old) = Original::apply(h) {
+                slot.insert(old);
             }
         }
     }
@@ -123,6 +163,14 @@ mod tests {
             let style = GetWindowLongW(h, GWL_EXSTYLE);
             let old = Original::apply(h).unwrap();
             let mut alpha = 0;
+            GetLayeredWindowAttributes(h, None, Some(&mut alpha), None).unwrap();
+            assert_eq!(alpha, ALPHA);
+            SetLayeredWindowAttributes(h, COLORREF(0), 255, LWA_ALPHA).unwrap();
+            old.refresh(h);
+            GetLayeredWindowAttributes(h, None, Some(&mut alpha), None).unwrap();
+            assert_eq!(alpha, ALPHA);
+            SetWindowLongW(h, GWL_EXSTYLE, style);
+            old.refresh(h);
             GetLayeredWindowAttributes(h, None, Some(&mut alpha), None).unwrap();
             assert_eq!(alpha, ALPHA);
             old.restore(h);
