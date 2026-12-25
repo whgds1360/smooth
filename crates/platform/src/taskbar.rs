@@ -103,6 +103,7 @@ fn replacement_state(state: u32) -> u32 {
 }
 
 fn suppress(state: u32) {
+    mask_bars();
     let target = replacement_state(state);
     if target != state {
         set_state(target);
@@ -132,10 +133,59 @@ fn conceal(h: HWND) {
     }
 }
 
-/// Check the recovery note only when a bar actually needs to be hidden.
+// Explorer can show an existing taskbar during folder activation. Keep its
+// drawing and hit-test region empty even between that show and our next hide.
+// The property belongs to the window, so the guard can undo it after a crash.
+const MASK: PCWSTR = w!("Smooth.Taskbar.EmptyRegion.1");
+static MASK_PENDING: AtomicBool = AtomicBool::new(false);
+
+fn mask(h: HWND) {
+    unsafe {
+        // Never overwrite an existing custom region or one installed by another tool.
+        if GetWindowRgnBox(h, &mut RECT::default()) != RGN_ERROR {
+            return;
+        }
+        let empty = CreateRectRgn(0, 0, 0, 0);
+        if empty.is_invalid() {
+            return;
+        }
+        if SetPropW(h, MASK, Some(HANDLE(1usize as _))).is_err() || SetWindowRgn(h, Some(empty), true) == 0 {
+            let _ = DeleteObject(empty.into());
+        }
+    }
+}
+
+fn unmask(h: HWND) -> bool {
+    unsafe {
+        if GetPropW(h, MASK).is_invalid() {
+            return true;
+        }
+        if GetWindowRgnBox(h, &mut RECT::default()) == NULLREGION && SetWindowRgn(h, None, true) == 0 {
+            return !IsWindow(Some(h)).as_bool();
+        }
+        let _ = RemovePropW(h, MASK);
+        true
+    }
+}
+
+fn mask_bars() {
+    if !RETURNED.load(SeqCst) && hidden() {
+        for h in explorer_bars() {
+            mask(h);
+        }
+    }
+}
+
+/// Keep synchronous window messages on the taskbar worker.
 pub fn cover() {
     if RETURNED.load(SeqCst) {
         return;
+    }
+    if !MASK_PENDING.swap(true, SeqCst) {
+        ask(|| {
+            mask_bars();
+            MASK_PENDING.store(false, SeqCst);
+        });
     }
     for h in explorer_bars() {
         if unsafe { IsWindowVisible(h).as_bool() } && hidden() && !RETURNED.load(SeqCst) {
@@ -168,6 +218,7 @@ pub fn restore() {
         return;
     }
     RETURNED.store(true, SeqCst);
+    let restored = bars.iter().map(|&h| unmask(h)).fold(true, |all, ok| all & ok);
     let show = || {
         for h in &bars {
             unsafe {
@@ -178,7 +229,9 @@ pub fn restore() {
     show();
     set_state(t.trim().parse().unwrap_or(ABS_ALWAYSONTOP));
     // Not before Explorer has answered. If it never does, there still is something for the guard to go by.
-    let _ = std::fs::remove_file(note());
+    if restored {
+        let _ = std::fs::remove_file(note());
+    }
     // Another copy that is still running may have hidden it in the meantime.
     show();
 }
@@ -267,6 +320,28 @@ pub fn place(args: &[String]) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn explorer_can_show_the_window_but_not_its_contents_until_restore() {
+        unsafe {
+            let h = CreateWindowExW(WS_EX_TOOLWINDOW, w!("STATIC"), None, WS_POPUP, -30000, -30000, 300, 40, None, None, None, None).unwrap();
+            let region = || GetWindowRgnBox(h, &mut RECT::default());
+            mask(h);
+            let _ = ShowWindow(h, SW_SHOWNA);
+            assert_eq!(region(), NULLREGION);
+            SetWindowRgn(h, None, false);
+            mask(h);
+            assert_eq!(region(), NULLREGION);
+            assert!(unmask(h));
+            assert_eq!(region(), RGN_ERROR);
+            assert!(GetPropW(h, MASK).is_invalid());
+            SetWindowRgn(h, Some(CreateRectRgn(0, 0, 100, 20)), false);
+            mask(h);
+            assert!(unmask(h));
+            assert_eq!(region(), SIMPLEREGION);
+            DestroyWindow(h).unwrap();
+        }
+    }
+
     #[test]
     fn replacing_the_taskbar_never_arms_the_windows_hot_edge() {
         for state in [0, ABS_AUTOHIDE, ABS_ALWAYSONTOP, ABS_AUTOHIDE | ABS_ALWAYSONTOP] {

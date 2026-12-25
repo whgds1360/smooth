@@ -776,6 +776,7 @@ impl App {
             return;
         }
         if ACTIVATED.contains(&code) {
+            self.check_taskbar(80);
             self.activated();
             for s in &self.screens {
                 // A tray app's own popup must be free to appear over Quick settings.
@@ -906,7 +907,11 @@ impl App {
             Msg::Notes(e) => self.notes(e),
             Msg::Tray(e) => self.tray(e),
             Msg::Windows(wins::Change::List) => self.after(Tick::Windows, 40),
-            Msg::Windows(wins::Change::Foreground) => self.tray_foreground(false),
+            Msg::Windows(wins::Change::Foreground) => {
+                self.check_taskbar(80);
+                self.after(Tick::Windows, 80);
+                self.tray_foreground(false);
+            }
             Msg::Windows(wins::Change::Moved) => self.after(Tick::Look, 60),
             Msg::Windows(wins::Change::Taskbar) => self.check_taskbar(100),
             Msg::Stats(s, top) => {
