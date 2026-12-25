@@ -25,12 +25,16 @@ fn note() -> PathBuf {
 pub fn explorer_bars() -> Vec<HWND> {
     let mut out = vec![];
     unsafe {
+        // The desktop owner can be identified even when querying its executable path fails.
+        // Keep the path check for secondary bars owned by a different Explorer process.
+        let mut shell = 0;
+        GetWindowThreadProcessId(GetShellWindow(), Some(&mut shell));
         for class in [w!("Shell_TrayWnd"), w!("Shell_SecondaryTrayWnd")] {
             let mut after = None;
             while let Ok(h) = FindWindowExW(None, after, class, None) {
                 let mut pid = 0;
                 GetWindowThreadProcessId(h, Some(&mut pid));
-                if pid != GetCurrentProcessId() && crate::util::process_path(pid).is_some_and(|p| p.to_lowercase().ends_with("\\explorer.exe")) {
+                if pid != 0 && pid != GetCurrentProcessId() && (pid == shell || crate::util::process_path(pid).is_some_and(|p| p.to_lowercase().ends_with("\\explorer.exe"))) {
                     out.push(h);
                 }
                 after = Some(h);
@@ -103,17 +107,25 @@ pub fn hide() {
         }
     });
 }
-/// Hide what Explorer has shown again.
+/// Explorer can slide an already visible auto-hide window back on screen.
+/// Only change visibility, never its position, activation or z-order.
+fn conceal(h: HWND) {
+    let flags = SWP_HIDEWINDOW | SWP_NOACTIVATE | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_ASYNCWINDOWPOS;
+    unsafe {
+        if SetWindowPos(h, None, 0, 0, 0, 0, flags).is_err() {
+            let _ = ShowWindowAsync(h, SW_HIDE);
+        }
+    }
+}
+
+/// Check the recovery note only when a bar actually needs to be hidden.
 pub fn cover() {
-    if RETURNED.load(SeqCst) || !hidden() {
+    if RETURNED.load(SeqCst) {
         return;
     }
     for h in explorer_bars() {
-        unsafe {
-            if IsWindowVisible(h).as_bool() {
-                // Not waiting: if Explorer hangs, the bar must not hang with it.
-                let _ = ShowWindowAsync(h, SW_HIDE);
-            }
+        if unsafe { IsWindowVisible(h).as_bool() } && hidden() && !RETURNED.load(SeqCst) {
+            conceal(h);
         }
     }
 }
@@ -242,6 +254,27 @@ pub fn place(args: &[String]) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn a_sliding_window_can_be_hidden_repeatedly_without_moving_it() {
+        // Exercise the Win32 path on our own off-screen window, never on Explorer.
+        unsafe {
+            let style = WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE;
+            let h = CreateWindowExW(style, w!("STATIC"), None, WS_POPUP, -30000, -30000, 320, 40, None, None, None, None).unwrap();
+            for y in [-30000, -29980] {
+                SetWindowPos(h, None, -30000, y, 320, 40, SWP_SHOWWINDOW | SWP_NOACTIVATE | SWP_NOZORDER).unwrap();
+                assert!(IsWindowVisible(h).as_bool());
+                let mut before = RECT::default();
+                GetWindowRect(h, &mut before).unwrap();
+                conceal(h);
+                assert!(!IsWindowVisible(h).as_bool());
+                let mut after = RECT::default();
+                GetWindowRect(h, &mut after).unwrap();
+                assert_eq!(before, after);
+            }
+            DestroyWindow(h).unwrap();
+        }
+    }
+
     #[test]
     fn nobody_waits_for_an_explorer_that_does_not_answer() {
         let (tx, rx) = channel::<()>();

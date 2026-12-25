@@ -436,7 +436,7 @@ pub enum Change {
     Foreground,
     /// The window in front moved or changed size; only with `FOLLOW`.
     Moved,
-    /// A taskbar window of Explorer was shown.
+    /// A taskbar window of Explorer was shown or slid back into view.
     Taskbar,
 }
 
@@ -448,12 +448,55 @@ const MOVES: Duration = Duration::from_millis(50);
 thread_local! {
     static POST: RefCell<Option<Post<Change>>> = const { RefCell::new(None) };
     static FOLLOWED: Cell<Option<HWINEVENTHOOK>> = const { Cell::new(None) };
+    static BAR_MOVES: Cell<Option<(u32, HWINEVENTHOOK)>> = const { Cell::new(None) };
     static MOVED: Cell<Option<Instant>> = const { Cell::new(None) };
     static SHOWN: Cell<Option<Instant>> = const { Cell::new(None) };
 }
 
 /// Watch for what the shell hook does not report. Runs on its own thread; costs nothing while nothing happens.
 pub fn watch(post: Post<Change>) {
+    // Auto-hide can move the taskbar without sending EVENT_OBJECT_SHOW. Watch only
+    // Explorer's process, separately from the drag tracking of the foreground app.
+    unsafe extern "system" fn bar_moved(_: HWINEVENTHOOK, _: u32, h: HWND, obj: i32, child: i32, _: u32, _: u32) {
+        if obj == OBJID_WINDOW.0 && child == 0 && !h.is_invalid() && unsafe { IsWindowVisible(h).as_bool() } && is_bar(h) {
+            notify_bar();
+        }
+    }
+    fn is_bar(h: HWND) -> bool {
+        matches!(class(h).as_str(), "Shell_TrayWnd" | "Shell_SecondaryTrayWnd")
+    }
+    fn watch_bar(h: HWND) {
+        unsafe {
+            let mut pid = 0;
+            GetWindowThreadProcessId(h, Some(&mut pid));
+            if pid == 0 || pid == GetCurrentProcessId() || BAR_MOVES.get().is_some_and(|(old, _)| old == pid) {
+                return;
+            }
+            if !crate::taskbar::explorer_bars().contains(&h) {
+                return;
+            }
+            if let Some((_, old)) = BAR_MOVES.take() {
+                let _ = UnhookWinEvent(old);
+            }
+            let e = EVENT_OBJECT_LOCATIONCHANGE;
+            let hook = SetWinEventHook(e, e, None, Some(bar_moved), pid, 0, WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS);
+            if !hook.is_invalid() {
+                BAR_MOVES.set(Some((pid, hook)));
+            }
+        }
+    }
+    fn notify_bar() {
+        let now = Instant::now();
+        if SHOWN.get().is_some_and(|t| now - t < MOVES) {
+            return;
+        }
+        SHOWN.set(Some(now));
+        POST.with_borrow(|p| {
+            if let Some(p) = p {
+                p(Change::Taskbar);
+            }
+        });
+    }
     unsafe extern "system" fn hook(_: HWINEVENTHOOK, ev: u32, h: HWND, obj: i32, child: i32, _: u32, _: u32) {
         if obj != OBJID_WINDOW.0 || child != 0 || h.is_invalid() {
             return;
@@ -473,18 +516,12 @@ pub fn watch(post: Post<Change>) {
                 MOVED.set(Some(now));
                 Change::Moved
             }
-            EVENT_OBJECT_SHOW => {
-                if !matches!(class(h).as_str(), "Shell_TrayWnd" | "Shell_SecondaryTrayWnd") {
-                    return;
-                }
-                // Explorer may show it as often as we hide it. Whoever hears of it looks again a little later.
-                let now = Instant::now();
-                if SHOWN.get().is_some_and(|t| now - t < MOVES) {
-                    return;
-                }
-                SHOWN.set(Some(now));
-                Change::Taskbar
+            EVENT_OBJECT_SHOW | EVENT_OBJECT_UNCLOAKED if is_bar(h) => {
+                watch_bar(h);
+                notify_bar();
+                return;
             }
+            EVENT_OBJECT_SHOW => return,
             _ => Change::List,
         };
         POST.with_borrow(|p| {
@@ -518,6 +555,9 @@ pub fn watch(post: Post<Change>) {
             (EVENT_OBJECT_SHOW, EVENT_OBJECT_SHOW),
         ] {
             SetWinEventHook(a, b, None, Some(hook), 0, 0, WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS);
+        }
+        if let Some(&bar) = crate::taskbar::explorer_bars().first() {
+            watch_bar(bar);
         }
         follow(GetForegroundWindow());
         let mut m = MSG::default();

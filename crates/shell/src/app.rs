@@ -576,7 +576,8 @@ impl App {
                 self.look_around();
                 self.after(Tick::Look, 2000);
             }
-            Tick::Cover => taskbar::cover(),
+            // A missing show event must not leave the Windows taskbar up indefinitely.
+            Tick::Cover => self.check_taskbar(750),
             Tick::Tip => self.show_tip(),
             Tick::Unhover => {
                 if self.soft {
@@ -586,6 +587,8 @@ impl App {
             Tick::Reveal => {
                 if let Some(s) = self.screens.iter().find(|s| s.side != Side::Here && !self.covered.contains(&s.m.id) && self.at_edge(s)) {
                     self.revealed = Some(s.m.id);
+                    // Both auto-hide bars respond to the same edge. Check again during Explorer's animation.
+                    self.check_taskbar(80);
                     self.look_around();
                 }
             }
@@ -716,6 +719,7 @@ impl App {
             }
             Ev::Display => self.after(Tick::Display, 400),
             Ev::Resumed => {
+                self.check_taskbar(250);
                 self.after(Tick::Display, 800);
                 self.after(Tick::Minute, 0);
                 for t in [Tick::Weather, Tick::Calendars, Tick::Github] {
@@ -726,19 +730,22 @@ impl App {
             Ev::Visible(on) => {
                 self.screen_time();
                 self.visible = on;
+                if on {
+                    self.check_taskbar(250);
+                }
                 self.dirty |= topic::CLOCK;
             }
             Ev::Power => self.power(),
             Ev::Explorer => {
                 // A new taskbar knows nothing about the old one, nor about our strips.
-                if !self.run.trial {
+                if self.replacing_taskbar() {
                     taskbar::cover_again();
+                    self.after(Tick::Cover, 150);
                 }
                 for s in &mut self.screens {
                     s.forget_strip();
                 }
                 self.reserve();
-                self.after(Tick::Cover, 1500);
             }
             Ev::Ending => {
                 self.screen_time();
@@ -901,12 +908,7 @@ impl App {
             Msg::Windows(wins::Change::List) => self.after(Tick::Windows, 40),
             Msg::Windows(wins::Change::Foreground) => self.tray_foreground(false),
             Msg::Windows(wins::Change::Moved) => self.after(Tick::Look, 60),
-            Msg::Windows(wins::Change::Taskbar) => {
-                if !self.run.trial {
-                    taskbar::cover();
-                    self.after(Tick::Cover, 300);
-                }
-            }
+            Msg::Windows(wins::Change::Taskbar) => self.check_taskbar(100),
             Msg::Stats(s, top) => {
                 st.cpu.push_back(s.cpu);
                 st.traffic.push_back((s.down as f32, s.up as f32));
@@ -1169,10 +1171,11 @@ impl App {
         self.grab = crate::input::Grab::None;
         self.gfx.recover();
         if self.build().is_ok() {
-            if self.failed >= GIVE_BACK {
+            if std::mem::take(&mut self.failed) >= GIVE_BACK {
                 self.take_over();
+            } else {
+                self.check_taskbar(150);
             }
-            self.failed = 0;
         } else {
             self.after(Tick::Display, 2000);
             self.failed += 1;
@@ -1185,6 +1188,17 @@ impl App {
         }
         self.wallpaper();
         self.look_around();
+    }
+
+    fn replacing_taskbar(&self) -> bool {
+        !self.run.trial && self.st.cfg.general.replace_taskbar && self.failed < GIVE_BACK && !self.screens.is_empty()
+    }
+
+    fn check_taskbar(&mut self, next_ms: u64) {
+        if self.replacing_taskbar() && self.visible {
+            taskbar::cover();
+            self.after(Tick::Cover, next_ms);
+        }
     }
 
     /// Hide the taskbar, take the keys: whatever the settings say.
@@ -1202,13 +1216,14 @@ impl App {
         } else {
             keys::stop();
         }
-        if on && g.replace_taskbar {
+        if self.replacing_taskbar() {
             taskbar::hide();
-            self.after(Tick::Cover, 500);
+            self.after(Tick::Cover, 100);
             // Better before there is a tray host of ours in between, but not at any price.
             taskbar::finish(Duration::from_millis(300));
             tray::start(self.link.post(Msg::Tray));
         } else if on {
+            self.cancel(Tick::Cover);
             tray::stop();
             taskbar::give_back(Duration::ZERO);
             self.st.tray.clear();
@@ -1219,7 +1234,7 @@ impl App {
     fn reserve(&mut self) {
         let c = &self.st.cfg;
         wins::FOLLOW.store(c.bar.hide == Hide::Covered, Relaxed);
-        let on = c.bar.reserve_space && c.bar.hide == Hide::Never && c.general.replace_taskbar && !self.run.trial;
+        let on = c.bar.reserve_space && c.bar.hide == Hide::Never && self.replacing_taskbar();
         for s in &mut self.screens {
             s.reserve(&self.st, on);
         }
