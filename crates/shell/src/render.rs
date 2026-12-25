@@ -146,6 +146,7 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
         "carried" => What::Carried(61),
         "tray" => What::Quick(Quick::Tray),
         "quick" => What::Quick(Quick::Main),
+        "quick-edit" => What::Quick(Quick::EditTiles),
         "wifi" => What::Quick(Quick::Wifi),
         "bluetooth" => What::Quick(Quick::Bluetooth),
         "sound" => What::Quick(Quick::Sound),

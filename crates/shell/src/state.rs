@@ -51,10 +51,17 @@ pub enum What {
 pub enum Quick {
     Tray,
     Main,
+    EditTiles,
     Wifi,
     Bluetooth,
     Sound,
     Power,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TrayItem {
+    Icon(usize),
+    RecycleBin,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -75,6 +82,7 @@ pub enum Menu {
 pub enum Page {
     General,
     Look,
+    AppLook { explorer: bool, console: bool },
     Bar,
     Alignment,
     Home,
@@ -202,7 +210,7 @@ pub enum Act {
     MuteApp(String, bool),
     Mode(os::power::Mode),
     Plan(u128),
-    Tray(usize),
+    Tray(TrayItem),
     TrayMenu(usize),
     Wallpaper(String),
     ScreenDay(i64),

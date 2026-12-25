@@ -26,6 +26,9 @@ pub struct At {
 
 impl App {
     pub fn act(&mut self, a: Act, at: At) {
+        if !matches!(a, Act::Tray(_)) {
+            self.tray_click = None;
+        }
         // A menu is gone once something was chosen from it.
         if at.slot == Slot::Menu {
             self.close_menu();
@@ -316,7 +319,15 @@ impl App {
                     self.tray_click = Some((i, Instant::now()));
                     self.later(Tick::TrayClick, tray::double_click_time().as_millis() as u64);
                 }
-                self.tray_icon(i, at, if again { tray::Click::Double } else { tray::Click::Left });
+                match i {
+                    TrayItem::Icon(index) => self.tray_icon(index, at, if again { tray::Click::Double } else { tray::Click::Left }),
+                    TrayItem::RecycleBin if again && self.st.cfg.general.mini_bin && !self.run.hands_off => {
+                        self.expect();
+                        self.close(false);
+                        util::thread("empty recycle bin", smooth_platform::files::empty_recycle_bin);
+                    }
+                    TrayItem::RecycleBin => {}
+                }
             }
             Act::TrayMenu(i) => self.tray_icon(i, at, tray::Click::Right),
 

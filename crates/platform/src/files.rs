@@ -3,6 +3,14 @@ use windows::core::*;
 use windows::Storage::Search::*;
 use windows::Storage::*;
 
+/// The mini-bin double-click empties all drives without a confirmation prompt.
+pub fn empty_recycle_bin() {
+    use windows::Win32::UI::Shell::{SHEmptyRecycleBinW, SHERB_NOCONFIRMATION};
+    if let Err(e) = unsafe { SHEmptyRecycleBinW(None, None, SHERB_NOCONFIRMATION) } {
+        eprintln!("Recycle Bin: {e}");
+    }
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct Hit {
     pub name: String,
