@@ -160,6 +160,8 @@ pub struct Look {
     pub accent_explorer: bool,
     pub accent_console: bool,
     pub transparent_explorer: bool,
+    pub explorer_mica: bool,
+    pub explorer_transparency: u8,
     pub transparent_console: bool,
     pub marquee: bool,
     pub album_colour: bool,
@@ -293,6 +295,8 @@ impl Default for Look {
             accent_explorer: false,
             accent_console: false,
             transparent_explorer: false,
+            explorer_mica: true,
+            explorer_transparency: 9,
             transparent_console: false,
             marquee: true,
             album_colour: true,
@@ -433,6 +437,9 @@ impl Config {
             if !self.bar.order.contains(&must) {
                 self.bar.order.insert(at.min(self.bar.order.len()), must);
             }
+        }
+        if !matches!(self.look.explorer_transparency, 9 | 15 | 25) {
+            self.look.explorer_transparency = 9;
         }
         self.look.tint = if self.look.tint.is_finite() { self.look.tint.clamp(0.3, 0.95) } else { 0.62 };
         if !self.look.accent.is_empty() && Color::parse(&self.look.accent).is_none() {

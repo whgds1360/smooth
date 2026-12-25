@@ -509,3 +509,8 @@ Accent CMD and Windows Terminal = Akcent w CMD i Windows Terminal
 Window frame and drive bars in This PC (experimental) = Ramka i paski dysków w widoku Ten komputer (eksperyment)
 Window frame and CMD text after restarting the terminal = Ramka i tekst CMD po ponownym uruchomieniu terminala
 Transparent CMD and Windows Terminal = Przezroczyste CMD i Windows Terminal
+
+Mica frame = Ramka Mica
+Where supported on Windows 11 = Jeśli obsługiwana w Windows 11
+Window transparency = Przezroczystość okna
+Applies to text and icons too = Dotyczy też tekstu i ikon

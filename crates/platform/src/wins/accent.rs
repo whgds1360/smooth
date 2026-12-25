@@ -11,13 +11,13 @@ pub(super) fn colours(c: Color) -> [u32; 3] {
     [rgb, rgb, if c.luminance() > 0.179 { 0 } else { 0xffffff }]
 }
 
-fn get(h: HWND, part: DWMWINDOWATTRIBUTE) -> Option<u32> {
+pub(super) fn get(h: HWND, part: DWMWINDOWATTRIBUTE) -> Option<u32> {
     let mut value = 0u32;
     unsafe { DwmGetWindowAttribute(h, part, &mut value as *mut _ as _, 4).ok()? };
     Some(value)
 }
 
-fn set(h: HWND, part: DWMWINDOWATTRIBUTE, value: u32) -> bool {
+pub(super) fn set(h: HWND, part: DWMWINDOWATTRIBUTE, value: u32) -> bool {
     unsafe { DwmSetWindowAttribute(h, part, &value as *const _ as _, 4).is_ok() }
 }
 
