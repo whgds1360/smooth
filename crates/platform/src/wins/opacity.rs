@@ -128,6 +128,7 @@ impl Backdrop {
 
 fn explorer_alpha(percent: u8) -> u8 {
     match percent {
+        0 => 255,
         25 => 191,
         15 => ALPHA,
         _ => 232,
@@ -176,7 +177,9 @@ impl Opacity {
                 while let Ok(h) = unsafe { FindWindowExW(None, after, name, None) } {
                     after = Some(h);
                     if unsafe { IsWindowVisible(h).as_bool() } {
-                        self.track(h, target);
+                        if target != 255 {
+                            self.track(h, target);
+                        }
                         if mica {
                             if let std::collections::hash_map::Entry::Vacant(slot) = self.frames.entry(id(h)) {
                                 if let Some(frame) = Backdrop::apply(h) {
@@ -221,6 +224,11 @@ impl Drop for Opacity {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn native_opacity_skips_the_layer() {
+        assert_eq!(explorer_alpha(0), 255);
+    }
 
     #[test]
     fn explorer_levels_restore_the_original_style() {

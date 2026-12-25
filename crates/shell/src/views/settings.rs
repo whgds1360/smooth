@@ -272,7 +272,7 @@ fn rows(l: &mut List, p: Page) {
                 l.toggle(tr("Transparent File Explorer"), "", cfg.look.transparent_explorer, |c| c.look.transparent_explorer ^= true);
                 if cfg.look.transparent_explorer {
                     l.toggle(tr("Mica frame"), tr("Where supported on Windows 11"), cfg.look.explorer_mica, |c| c.look.explorer_mica ^= true);
-                    l.pick(tr("Window transparency"), tr("Applies to text and icons too"), picks!(cfg.look.explorer_transparency, look.explorer_transparency; "9%" => 9, "15%" => 15, "25%" => 25));
+                    l.pick(tr("Window transparency"), tr("Applies to text and icons too"), picks!(cfg.look.explorer_transparency, look.explorer_transparency; "0%" => 0, "9%" => 9, "15%" => 15, "25%" => 25));
                 }
             }
             l.link(tr("CMD and Windows Terminal"), if console { g::UP } else { g::DOWN }, Page::AppLook { explorer, console: !console });

@@ -5,7 +5,7 @@ mod accent;
 mod command;
 mod drives;
 pub use drives::DriveBars;
-pub use accent::Accents;
+pub use accent::{explorer_colour, Accents};
 mod opacity;
 pub use opacity::Opacity;
 use smooth_core::layout::land;

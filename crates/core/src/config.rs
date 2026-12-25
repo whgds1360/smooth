@@ -438,7 +438,7 @@ impl Config {
                 self.bar.order.insert(at.min(self.bar.order.len()), must);
             }
         }
-        if !matches!(self.look.explorer_transparency, 9 | 15 | 25) {
+        if !matches!(self.look.explorer_transparency, 0 | 9 | 15 | 25) {
             self.look.explorer_transparency = 9;
         }
         self.look.tint = if self.look.tint.is_finite() { self.look.tint.clamp(0.3, 0.95) } else { 0.62 };

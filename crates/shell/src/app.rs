@@ -518,7 +518,7 @@ impl App {
             Tick::Drives => {
                 let look = &self.st.cfg.look;
                 let enabled = !self.run.trial && look.accent_explorer;
-                self.drives.update(enabled.then(|| Color::parse(&look.accent).unwrap_or(self.st.accent)));
+                self.drives.update(enabled.then(|| wins::explorer_colour(look, self.st.accent)));
                 if enabled {
                     self.after(Tick::Drives, 850);
                 }
@@ -1125,7 +1125,7 @@ impl App {
         };
         self.st.pal = Palette::new(dark, accent, cfg.look.tint);
         if !self.run.trial {
-            self.accents.sync(&self.st.wins, &cfg.look, self.st.accent, self.st.pal.solid);
+            self.accents.sync(&self.st.wins, &cfg.look, self.st.accent);
             self.after(Tick::Drives, 0);
         }
     }
@@ -1307,7 +1307,7 @@ impl App {
     pub fn windows(&mut self) {
         let list = self.lister.list();
         if !self.run.trial {
-            self.accents.sync(&list, &self.st.cfg.look, self.st.accent, self.st.pal.solid);
+            self.accents.sync(&list, &self.st.cfg.look, self.st.accent);
             self.opacity.sync(&list, &self.st.cfg.look);
         }
         let st = &mut self.st;

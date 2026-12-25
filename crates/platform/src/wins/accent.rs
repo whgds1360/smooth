@@ -46,6 +46,19 @@ pub struct Accents {
     selection: Option<([u32; 2], u32)>,
 }
 
+pub fn explorer_colour(look: &Look, fallback: Color) -> Color {
+    if let Some(chosen) = Color::parse(&look.accent) {
+        return chosen;
+    }
+    let mut argb = 0;
+    let mut opaque = BOOL::default();
+    if unsafe { DwmGetColorizationColor(&mut argb, &mut opaque) }.is_ok() {
+        smooth_core::color::rgb(argb & 0x00ffffff)
+    } else {
+        fallback
+    }
+}
+
 impl Accents {
     fn selection(&mut self, next: Option<u32>) {
         if self.selection.map(|(_, applied)| applied) == next {
@@ -67,11 +80,11 @@ impl Accents {
         }
     }
 
-    pub fn sync(&mut self, list: &[Win], look: &Look, wallpaper: Color, surface: Color) {
+    pub fn sync(&mut self, list: &[Win], look: &Look, wallpaper: Color) {
         let accent = Color::parse(&look.accent).unwrap_or(wallpaper);
         let values = colours(accent);
-        let mut explorer = colours(surface.mix(accent, 0.22));
-        explorer[0] = values[0];
+        // Let Windows draw the title and its text over the native backdrop.
+        let explorer = [colours(explorer_colour(look, wallpaper))[0], DWMWA_COLOR_DEFAULT, DWMWA_COLOR_DEFAULT];
         let frame_colours = |h| if opacity::wanted(&class(h), true, false) { explorer } else { values };
         self.selection(look.accent_selection.then_some(values[0]));
         self.command.sync(look.accent_console.then_some(values[0]));
@@ -98,7 +111,7 @@ impl Accents {
             let values = frame_colours(h);
             let mut before = [None; 3];
             for (i, part) in PARTS.into_iter().enumerate() {
-                if i == 2 && before[1].is_none() {
+                if values[i] == DWMWA_COLOR_DEFAULT || (i == 2 && before[1].is_none()) {
                     continue;
                 }
                 let old = get(h, part).unwrap_or(DWMWA_COLOR_DEFAULT);
