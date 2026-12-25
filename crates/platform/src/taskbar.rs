@@ -87,7 +87,7 @@ pub fn finish(time: Duration) -> bool {
 }
 
 /// It is being given back, so nobody may hide it again.
-static RETURNED: AtomicBool = AtomicBool::new(false);
+static RETURNED: AtomicBool = AtomicBool::new(true);
 
 pub fn hidden() -> bool {
     note().exists()
@@ -137,19 +137,34 @@ fn conceal(h: HWND) {
 // drawing and hit-test region empty even between that show and our next hide.
 // The property belongs to the window, so the guard can undo it after a crash.
 const MASK: PCWSTR = w!("Smooth.Taskbar.EmptyRegion.1");
+const NO_REGION: usize = 1;
+const FULL_REGION: usize = 2;
 static MASK_PENDING: AtomicBool = AtomicBool::new(false);
+
+fn bounds(h: HWND) -> Option<RECT> {
+    let mut r = RECT::default();
+    unsafe { GetWindowRect(h, &mut r).ok()? };
+    Some(RECT { left: 0, top: 0, right: r.right - r.left, bottom: r.bottom - r.top })
+}
 
 fn mask(h: HWND) {
     unsafe {
-        // Never overwrite an existing custom region or one installed by another tool.
-        if GetWindowRgnBox(h, &mut RECT::default()) != RGN_ERROR {
-            return;
-        }
+        // A full rectangle is equivalent to no clipping. Leave all other
+        // regions alone, including one another program put in our place.
+        let mut r = RECT::default();
+        let prior = match GetWindowRgnBox(h, &mut r) {
+            RGN_ERROR => NO_REGION,
+            SIMPLEREGION if bounds(h) == Some(r) => FULL_REGION,
+            _ => return,
+        };
         let empty = CreateRectRgn(0, 0, 0, 0);
         if empty.is_invalid() {
             return;
         }
-        if SetPropW(h, MASK, Some(HANDLE(1usize as _))).is_err() || SetWindowRgn(h, Some(empty), true) == 0 {
+        if SetPropW(h, MASK, Some(HANDLE(prior as _))).is_err() {
+            let _ = DeleteObject(empty.into());
+        } else if SetWindowRgn(h, Some(empty), true) == 0 {
+            let _ = RemovePropW(h, MASK);
             let _ = DeleteObject(empty.into());
         }
     }
@@ -157,11 +172,28 @@ fn mask(h: HWND) {
 
 fn unmask(h: HWND) -> bool {
     unsafe {
-        if GetPropW(h, MASK).is_invalid() {
+        let prior = GetPropW(h, MASK).0 as usize;
+        if !matches!(prior, NO_REGION | FULL_REGION) {
             return true;
         }
-        if GetWindowRgnBox(h, &mut RECT::default()) == NULLREGION && SetWindowRgn(h, None, true) == 0 {
-            return !IsWindow(Some(h)).as_bool();
+        if GetWindowRgnBox(h, &mut RECT::default()) == NULLREGION {
+            // The monitor or its DPI may have changed since we took over.
+            let full = if prior == FULL_REGION {
+                let Some(r) = bounds(h) else { return !IsWindow(Some(h)).as_bool() };
+                let region = CreateRectRgn(0, 0, r.right, r.bottom);
+                if region.is_invalid() {
+                    return false;
+                }
+                Some(region)
+            } else {
+                None
+            };
+            if SetWindowRgn(h, full, true) == 0 {
+                if let Some(region) = full {
+                    let _ = DeleteObject(region.into());
+                }
+                return !IsWindow(Some(h)).as_bool();
+            }
         }
         let _ = RemovePropW(h, MASK);
         true
@@ -169,10 +201,14 @@ fn unmask(h: HWND) -> bool {
 }
 
 fn mask_bars() {
-    if !RETURNED.load(SeqCst) && hidden() {
-        for h in explorer_bars() {
-            mask(h);
+    if RETURNED.load(SeqCst) || !hidden() {
+        return;
+    }
+    for h in explorer_bars() {
+        if RETURNED.load(SeqCst) {
+            break;
         }
+        mask(h);
     }
 }
 
@@ -204,6 +240,7 @@ pub fn cover_again() {
 }
 /// Put everything back, without waiting for Explorer longer than that. The guard does what is not done by then.
 pub fn give_back(time: Duration) {
+    RETURNED.store(true, SeqCst);
     ask(restore);
     if !time.is_zero() {
         finish(time);
@@ -211,14 +248,17 @@ pub fn give_back(time: Duration) {
 }
 /// Put everything back. Safe to call at any time, from any process, but it waits for Explorer.
 pub fn restore() {
+    RETURNED.store(true, SeqCst);
     let Ok(t) = std::fs::read_to_string(note()) else { return };
     let bars = explorer_bars();
     if bars.is_empty() {
         // Explorer is not running; it will start with a visible taskbar and the note stays for later.
         return;
     }
-    RETURNED.store(true, SeqCst);
-    let restored = bars.iter().map(|&h| unmask(h)).fold(true, |all, ok| all & ok);
+    let mut restored = true;
+    for &h in &bars {
+        restored &= unmask(h);
+    }
     let show = || {
         for h in &bars {
             unsafe {
@@ -320,6 +360,30 @@ pub fn place(args: &[String]) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn a_full_window_region_survives_repeated_masking_and_an_explorer_redraw() {
+        unsafe {
+            let h = CreateWindowExW(WS_EX_TOOLWINDOW, w!("STATIC"), None, WS_POPUP, -30000, -30000, 320, 48, None, None, None, None).unwrap();
+            let full = || CreateRectRgn(0, 0, 320, 48);
+            let mut bounds = RECT::default();
+            assert_ne!(SetWindowRgn(h, Some(full()), false), 0);
+            mask(h);
+            mask(h);
+            assert_eq!(GetWindowRgnBox(h, &mut bounds), NULLREGION);
+            assert!(unmask(h));
+            assert_eq!(GetWindowRgnBox(h, &mut bounds), SIMPLEREGION);
+            assert_eq!((bounds.left, bounds.top, bounds.right, bounds.bottom), (0, 0, 320, 48));
+            mask(h);
+            assert_ne!(SetWindowRgn(h, Some(CreateRectRgn(5, 4, 140, 25)), false), 0);
+            mask(h);
+            assert!(unmask(h));
+            assert_eq!(GetWindowRgnBox(h, &mut bounds), SIMPLEREGION);
+            assert_eq!((bounds.left, bounds.top, bounds.right, bounds.bottom), (5, 4, 140, 25));
+            assert!(GetPropW(h, MASK).is_invalid());
+            DestroyWindow(h).unwrap();
+        }
+    }
+
     #[test]
     fn explorer_can_show_the_window_but_not_its_contents_until_restore() {
         unsafe {

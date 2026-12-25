@@ -153,6 +153,12 @@ goes, and a screenshot that nobody took flies back into the pill.
 3. If both die, the next start (or `smooth --restore`) finds the file.
 4. If Explorer restarts, it broadcasts `TaskbarCreated`. The new taskbar is hidden again.
 
+Explorer can show a taskbar in between notifications, for example when a folder takes focus. While replacing it,
+Smooth masks the drawing and input region of each Explorer taskbar and watches for show and position changes.
+It leaves custom clipping regions alone. A window property records whether to remove the mask or restore
+a full rectangle at the current DPI. The guard can read this property after a crash. It claims the same
+instance slot as the shell during recovery so it cannot restore the taskbar over a new copy.
+
 Whoever asks Explorer for something waits for its answer. That is what the thread `taskbar` is for: the interface only ever leaves a
 request there and goes on, even if Explorer never answers. On the way out it waits two seconds, and leaves the rest to the guard.
 

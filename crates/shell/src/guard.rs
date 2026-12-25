@@ -4,7 +4,7 @@ use smooth_platform::{taskbar, util};
 use std::os::windows::process::CommandExt;
 use std::process::Command;
 use std::time::Duration;
-use windows::core::HSTRING;
+use windows::core::{HSTRING, Owned};
 use windows::Win32::Foundation::*;
 use windows::Win32::System::Threading::*;
 
@@ -30,7 +30,8 @@ pub fn detach(pid: u32) {
 pub fn watch(pid: u32) {
     let code = unsafe {
         let Ok(p) = OpenProcess(PROCESS_SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION, false, pid) else {
-            return taskbar::restore();
+            recover_if_idle(&name(), taskbar::restore);
+            return;
         };
         // Holds almost nothing in memory while it waits.
         let _ = SetProcessWorkingSetSize(GetCurrentProcess(), usize::MAX, usize::MAX);
@@ -42,11 +43,14 @@ pub fn watch(pid: u32) {
         (code, util::now() - started)
     };
     // The next copy may be there already. It looks after the taskbar itself.
-    if !running() {
-        taskbar::restore();
+    if !recover_if_idle(&name(), taskbar::restore) {
+        return;
     }
     let second = Duration::from_secs(1);
     std::thread::sleep(second * 2);
+    if running() {
+        return;
+    }
     taskbar::settle();
     // Come back after a crash, but not in circles, and not when somebody ended it on purpose.
     let (code, lived) = code;
@@ -63,10 +67,14 @@ pub fn watch(pid: u32) {
             break;
         }
         std::thread::sleep(second);
-        taskbar::restore();
+        if !recover_if_idle(&name(), taskbar::restore) {
+            break;
+        }
         if !taskbar::hidden() {
             std::thread::sleep(second * 2);
-            taskbar::settle();
+            if !running() {
+                taskbar::settle();
+            }
         }
     }
 }
@@ -79,17 +87,42 @@ fn name() -> HSTRING {
 fn running() -> bool {
     unsafe { OpenMutexW(SYNCHRONIZATION_SYNCHRONIZE, false, &name()).map(|m| CloseHandle(m)).is_ok() }
 }
+
+fn claim(id: &HSTRING) -> Option<Owned<HANDLE>> {
+    unsafe {
+        let handle = Owned::new(CreateMutexW(None, false, id).ok()?);
+        (GetLastError() != ERROR_ALREADY_EXISTS).then_some(handle)
+    }
+}
+
+// Keep the instance slot until restoration finishes. Checking before the
+// retry sleep alone lets an old guard expose the new copy's taskbar.
+fn recover_if_idle(id: &HSTRING, recover: impl FnOnce()) -> bool {
+    let Some(_slot) = claim(id) else { return false };
+    recover();
+    true
+}
+
+#[test]
+fn a_new_copy_cannot_start_halfway_through_guard_recovery() {
+    let id = HSTRING::from(format!("Local\\SmoothHandoverTest-{}", std::process::id()));
+    assert!(recover_if_idle(&id, || {
+        let next = unsafe { CreateMutexW(None, false, &id) }.unwrap();
+        let busy = unsafe { GetLastError() == ERROR_ALREADY_EXISTS };
+        unsafe { CloseHandle(next).unwrap() };
+        assert!(busy);
+    }));
+    let next = unsafe { CreateMutexW(None, false, &id) }.unwrap();
+    assert_ne!(unsafe { GetLastError() }, ERROR_ALREADY_EXISTS);
+    assert!(!recover_if_idle(&id, || panic!("a new copy has already taken over")));
+    unsafe { CloseHandle(next).unwrap() };
+}
 /// `true` when this is the only instance using this data folder.
 pub fn alone() -> bool {
-    unsafe {
-        let Ok(m) = CreateMutexW(None, false, &name()) else { return false };
-        // Kept open until the process ends, but not if it belongs to somebody else: it would outlive them.
-        let ours = GetLastError() != ERROR_ALREADY_EXISTS;
-        if !ours {
-            let _ = CloseHandle(m);
-        }
-        ours
-    }
+    let Some(slot) = claim(&name()) else { return false };
+    // Keep the handle until this process ends.
+    std::mem::forget(slot);
+    true
 }
 /// Wait for a process to end, but not for longer than that.
 pub fn ended(pid: u32, time: Duration) -> bool {

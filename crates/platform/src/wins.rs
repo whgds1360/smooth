@@ -491,6 +491,9 @@ pub fn watch(post: Post<Change>) {
             return;
         }
         SHOWN.set(Some(now));
+        // The UI may be waiting for an icon or a graphics device. Suppress
+        // the reveal on this event thread too, without waiting on Explorer.
+        crate::taskbar::cover();
         POST.with_borrow(|p| {
             if let Some(p) = p {
                 p(Change::Taskbar);
