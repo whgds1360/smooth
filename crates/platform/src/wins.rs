@@ -2,6 +2,9 @@
 use crate::util::{file_stem, hwnd, id, process_path, reg_keys, reg_text, text};
 use crate::Post;
 mod accent;
+mod command;
+mod drives;
+pub use drives::DriveBars;
 pub use accent::Accents;
 mod opacity;
 pub use opacity::Opacity;

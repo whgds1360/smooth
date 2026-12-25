@@ -499,5 +499,6 @@ Accent the selection rectangle = Акцент на прямоугольнике 
 Also changes system selection and link colours = Также меняет системные цвета выделения и ссылок
 Accent File Explorer = Акцент в Проводнике
 Accent CMD and Windows Terminal = Акцент в CMD и Windows Terminal
-Window border and standard title bar = Рамка и стандартный заголовок окна
+Window frame and drive bars in This PC (experimental) = Рамка и шкалы дисков в «Этот компьютер» (эксперимент)
+Window frame and CMD text after restarting the terminal = Рамка и текст CMD после перезапуска терминала
 Transparent CMD and Windows Terminal = Прозрачные CMD и Windows Terminal

@@ -36,6 +36,7 @@ use windows::Win32::UI::WindowsAndMessaging::*;
 /// Things that happen at a time.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Tick {
+    Drives,
     Minute,
     Second,
     Stats,
@@ -219,6 +220,7 @@ pub struct App {
     memory: Memory,
     /// The pins the order of the apps was made for.
     pins_were: Vec<String>,
+    drives: wins::DriveBars,
     accents: wins::Accents,
     opacity: wins::Opacity,
     quit: bool,
@@ -309,6 +311,7 @@ impl App {
             apps_again: vec![],
             memory: store::load(&crate::update::memory_file()),
             pins_were: vec![],
+            drives: Default::default(),
             accents: Default::default(),
             opacity: Default::default(),
             quit: false,
@@ -510,6 +513,14 @@ impl App {
 
     fn tick(&mut self, t: Tick) {
         match t {
+            Tick::Drives => {
+                let look = &self.st.cfg.look;
+                let enabled = !self.run.trial && look.accent_explorer;
+                self.drives.update(enabled.then(|| Color::parse(&look.accent).unwrap_or(self.st.accent)));
+                if enabled {
+                    self.after(Tick::Drives, 850);
+                }
+            }
             Tick::Minute => {
                 self.st.now = util::local_now();
                 self.dirty |= topic::CLOCK | topic::AGENDA;
@@ -1087,7 +1098,8 @@ impl App {
         };
         self.st.pal = Palette::new(dark, accent, cfg.look.tint);
         if !self.run.trial {
-            self.accents.sync(&self.st.wins, &cfg.look, self.st.accent);
+            self.accents.sync(&self.st.wins, &cfg.look, self.st.accent, self.st.pal.solid);
+            self.after(Tick::Drives, 0);
         }
     }
     /// Without transparency in Windows there is nothing to blur.
@@ -1253,7 +1265,7 @@ impl App {
         let list = self.lister.list();
         self.opacity.sync(&list, self.st.cfg.look.transparent_explorer, self.st.cfg.look.transparent_console);
         if !self.run.trial {
-            self.accents.sync(&list, &self.st.cfg.look, self.st.accent);
+            self.accents.sync(&list, &self.st.cfg.look, self.st.accent, self.st.pal.solid);
         }
         let st = &mut self.st;
         let apps: Vec<(&str, &str)> = st.apps.iter().map(|a| (a.id.as_str(), a.target.as_str())).collect();
@@ -2003,6 +2015,7 @@ impl App {
         self.quit = true;
     }
     fn leave(&mut self) {
+        self.drives.update(None);
         self.accents = Default::default();
         self.opacity = Default::default();
         self.screen_time();

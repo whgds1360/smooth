@@ -5,7 +5,7 @@ use smooth_core::config::Look;
 const PARTS: [DWMWINDOWATTRIBUTE; 3] = [DWMWA_BORDER_COLOR, DWMWA_CAPTION_COLOR, DWMWA_TEXT_COLOR];
 const SELECTION: [SYS_COLOR_INDEX; 2] = [COLOR_HIGHLIGHT, COLOR_HOTLIGHT];
 
-fn colours(c: Color) -> [u32; 3] {
+pub(super) fn colours(c: Color) -> [u32; 3] {
     let byte = |v: f32| (v * 255.0).round() as u32;
     let rgb = byte(c.r) | byte(c.g) << 8 | byte(c.b) << 16;
     [rgb, rgb, if c.luminance() > 0.179 { 0 } else { 0xffffff }]
@@ -41,6 +41,7 @@ impl Frame {
 
 #[derive(Default)]
 pub struct Accents {
+    command: command::CommandColour,
     frames: HashMap<isize, Frame>,
     selection: Option<([u32; 2], u32)>,
 }
@@ -66,16 +67,21 @@ impl Accents {
         }
     }
 
-    pub fn sync(&mut self, list: &[Win], look: &Look, wallpaper: Color) {
-        let values = colours(Color::parse(&look.accent).unwrap_or(wallpaper));
+    pub fn sync(&mut self, list: &[Win], look: &Look, wallpaper: Color, surface: Color) {
+        let accent = Color::parse(&look.accent).unwrap_or(wallpaper);
+        let values = colours(accent);
+        let mut explorer = colours(surface.mix(accent, 0.22));
+        explorer[0] = values[0];
+        let frame_colours = |h| if opacity::wanted(&class(h), true, false) { explorer } else { values };
         self.selection(look.accent_selection.then_some(values[0]));
+        self.command.sync(look.accent_console.then_some(values[0]));
         let wanted = |h| opacity::wanted(&class(h), look.accent_explorer, look.accent_console);
         self.frames.retain(|&id, frame| {
             let h = hwnd(id);
             if pid(h) != frame.pid {
                 return false;
             }
-            if wanted(h) && frame.applied == values {
+            if wanted(h) && frame.applied == frame_colours(h) {
                 return true;
             }
             frame.restore(h);
@@ -89,6 +95,7 @@ impl Accents {
             if self.frames.contains_key(&w.hwnd) || !wanted(h) {
                 continue;
             }
+            let values = frame_colours(h);
             let mut before = [None; 3];
             for (i, part) in PARTS.into_iter().enumerate() {
                 if i == 2 && before[1].is_none() {

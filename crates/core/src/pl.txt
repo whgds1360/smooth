@@ -499,5 +499,6 @@ Accent the selection rectangle = Kolor akcentu w prostokącie zaznaczenia
 Also changes system selection and link colours = Zmienia też systemowe kolory zaznaczenia i łączy
 Accent File Explorer = Akcent w Eksploratorze
 Accent CMD and Windows Terminal = Akcent w CMD i Windows Terminal
-Window border and standard title bar = Ramka i standardowy pasek tytułu okna
+Window frame and drive bars in This PC (experimental) = Ramka i paski dysków w widoku Ten komputer (eksperyment)
+Window frame and CMD text after restarting the terminal = Ramka i tekst CMD po ponownym uruchomieniu terminala
 Transparent CMD and Windows Terminal = Przezroczyste CMD i Windows Terminal
