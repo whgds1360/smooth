@@ -2021,9 +2021,6 @@ pub fn start(run: Run) -> Result<()> {
     unsafe { windows::Win32::System::Ole::OleInitialize(None)? };
     win::register()?;
     let host = win::host()?;
-    if !run.trial && !run.hands_off && !win::wait_in_tray(host)? {
-        return Ok(());
-    }
     if !run.trial {
         smooth_platform::taskbar::give_back(crate::PATIENCE);
         crate::guard::start();
