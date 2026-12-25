@@ -3,6 +3,13 @@ use windows::core::*;
 use windows::Storage::Search::*;
 use windows::Storage::*;
 
+/// All drives. Keep the system's confirmation dialog and progress UI.
+pub fn empty_recycle_bin() {
+    if let Err(e) = unsafe { windows::Win32::UI::Shell::SHEmptyRecycleBinW(None, None, 0) } {
+        eprintln!("Recycle Bin: {e}");
+    }
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct Hit {
     pub name: String,

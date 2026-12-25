@@ -12,11 +12,21 @@ const W: f32 = 384.0;
 const PAD: f32 = 16.0;
 const TRAY_COLS: usize = 8;
 
-fn tray(st: &State) -> Vec<usize> {
-    st.tray.iter().enumerate().filter(|(_, i)| !i.hidden && !i.of_windows() && i.image.is_some()).map(|(i, _)| i).collect()
+fn tray(st: &State) -> Vec<TrayItem> {
+    let icons = st.tray.iter().enumerate().filter(|(_, i)| !i.hidden && !i.of_windows() && i.image.is_some()).map(|(i, _)| TrayItem::Icon(i));
+    st.cfg.general.mini_bin.then_some(TrayItem::RecycleBin).into_iter().chain(icons).collect()
 }
 fn brightness(st: &State, ctx: Ctx) -> Option<&smooth_platform::power::Screen> {
     st.screens.iter().find(|s| s.monitor == ctx.monitor)
+}
+
+#[test]
+fn recycle_bin_can_be_the_only_tray_item() {
+    let look = smooth_platform::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, language: smooth_core::config::Lang::En };
+    let mut st = State::new(Default::default(), look);
+    assert!(tray(&st).is_empty());
+    st.cfg.general.mini_bin = true;
+    assert_eq!(tray(&st), [TrayItem::RecycleBin]);
 }
 
 #[test]
@@ -128,12 +138,20 @@ fn tray_icons(ui: &mut Ui, a: &mut Rect) {
     let icons = tray(st);
     if !icons.is_empty() {
         for row in icons.chunks(TRAY_COLS) {
-            for (i, r) in row.iter().zip(a.cut_top(42.0 * scale).columns(TRAY_COLS, 0.0)) {
-                let t = &st.tray[*i];
+            for (&item, r) in row.iter().zip(a.cut_top(42.0 * scale).columns(TRAY_COLS, 0.0)) {
                 let q = r.inset(2.0, 2.0);
+                let TrayItem::Icon(i) = item else {
+                    let tip = format!("{} · {}", tr("Recycle Bin"), tr("Right-click to open, double-click to empty"));
+                    let s = ui.spot(q, &tip, 11.0, Act::Tray(item));
+                    s.alt = Act::Url("shell:RecycleBinFolder".into());
+                    s.tip = Some(tip);
+                    ui.p.icon(g::DELETE, q, 17.0 * scale, ui.c.text);
+                    continue;
+                };
+                let t = &st.tray[i];
                 let tip = if t.tip.is_empty() { tr("App in the background").to_string() } else { t.tip.replace(['\r', '\n'], " ") };
-                let s = ui.spot(q, &tip, 11.0, Act::Tray(*i));
-                s.alt = Act::TrayMenu(*i);
+                let s = ui.spot(q, &tip, 11.0, Act::Tray(item));
+                s.alt = Act::TrayMenu(i);
                 s.tip = Some(tip);
                 ui.picture(&IconRef::File(format!("tray:{i}")), q.center(16.0 * scale, 16.0 * scale));
             }

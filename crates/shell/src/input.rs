@@ -1193,7 +1193,7 @@ mod tests {
     fn win_b_skips_controls_and_hidden_icons() {
         let controls = [(Place::Chrome(0), &Act::Wifi(true))];
         assert_eq!(first_tray(controls.into_iter()), None);
-        let icons = [(Place::Chrome(1), &Act::Tray(3)), (Place::Chrome(2), &Act::Tray(6))];
+        let icons = [(Place::Chrome(1), &Act::Tray(TrayItem::Icon(3))), (Place::Chrome(2), &Act::Tray(TrayItem::Icon(6)))];
         assert_eq!(first_tray(controls.into_iter().chain(icons)), Some(Place::Chrome(1)));
     }
 

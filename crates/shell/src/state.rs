@@ -57,6 +57,12 @@ pub enum Quick {
     Power,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TrayItem {
+    Icon(usize),
+    RecycleBin,
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub enum Menu {
     App(String),
@@ -202,7 +208,7 @@ pub enum Act {
     MuteApp(String, bool),
     Mode(os::power::Mode),
     Plan(u128),
-    Tray(usize),
+    Tray(TrayItem),
     TrayMenu(usize),
     Wallpaper(String),
     ScreenDay(i64),

@@ -199,7 +199,7 @@ pub struct App {
     said: (String, Instant),
     /// How many times in a row the screens could not be set up.
     failed: u32,
-    pub tray_click: Option<(usize, Instant)>,
+    pub tray_click: Option<(TrayItem, Instant)>,
     /// Apps being started, how many windows each had before, and how many hops are left.
     starting: Vec<(String, usize, u32)>,
     pub switch_all: Vec<isize>,
@@ -1583,6 +1583,7 @@ impl App {
     }
     /// Close what is open. `back`: return the keyboard to whoever had it.
     pub fn close(&mut self, back: bool) {
+        self.tray_click = None;
         self.clear_tray_menu();
         self.close_menu();
         self.shown.tip = None;
