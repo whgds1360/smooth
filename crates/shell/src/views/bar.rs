@@ -133,6 +133,7 @@ fn whole(st: &State, i: Island) -> Option<(String, Act)> {
         Island::Github => w("GitHub"),
         Island::ScreenTime => w("Screen time"),
         Island::Wallpaper => w("Wallpaper"),
+        Island::Tray => Some((tr("System tray").into(), Act::Toggle(What::Quick(Quick::Tray)))),
         Island::Status | Island::Apps => None,
     }
 }
@@ -234,6 +235,12 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
     match i {
         Island::Pill => return pill(f, st),
         Island::Apps => return apps(f, st, ctx),
+        Island::Tray => {
+            f.gap(12.0);
+            f.icon(if st.cfg.bar.edge == smooth_core::config::Edge::Bottom { g::UP } else { g::DOWN }, 14.0, c.text);
+            f.gap(12.0);
+            return;
+        }
         Island::Status => {
             f.gap(6.0);
             let chunk = |f: &mut Flow, label: &str, detail: String, act: Act, draw: &mut dyn FnMut(&mut Flow)| {

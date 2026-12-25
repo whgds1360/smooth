@@ -22,6 +22,7 @@ fn page(p: Page) -> (char, &'static str) {
         Page::General => (g::SETTINGS, tr("General")),
         Page::Look => (g::BRUSH, tr("Appearance")),
         Page::Bar => (g::APPS, tr("Bar")),
+        Page::Alignment => (g::ALIGN, tr("Alignment")),
         Page::Home => (g::HOME, tr("Home panel")),
         Page::Search => (g::SEARCH, tr("Start and search")),
         Page::Alerts => (g::BELL, tr("Notifications")),
@@ -169,6 +170,7 @@ macro_rules! picks {
 
 pub fn island_name(i: Island) -> &'static str {
     match i {
+        Island::Tray => tr("System tray"),
         Island::Status => tr("Clock and status"),
         Island::Pill => tr("Pill"),
         Island::Apps => tr("Apps"),
@@ -236,9 +238,21 @@ fn rows(l: &mut List, p: Page) {
                 Hide::Covered => l.note(tr("The bar leaves while a window reaches it. The pill still comes out for notifications, codes and the volume.")),
                 Hide::Always => l.note(tr("The pill still comes out for notifications, codes and the volume.")),
             }
+            l.toggle(tr("Clock and status on the right"), "", cfg.bar.align(Island::Status) == BarAlign::Right, |c| {
+                let align = if c.bar.align(Island::Status) == BarAlign::Right { BarAlign::Center } else { BarAlign::Right };
+                c.bar.alignment.insert(Island::Status, align);
+            });
+            l.switch(tr("System tray"), "", cfg.bar.order.contains(&Island::Tray), Act::Set(Rc::new(|c| {
+                if c.bar.order.contains(&Island::Tray) {
+                    c.bar.order.retain(|i| *i != Island::Tray);
+                } else {
+                    let at = c.bar.order.iter().position(|i| *i == Island::Status).unwrap_or(c.bar.order.len());
+                    c.bar.order.insert(at, Island::Tray);
+                }
+            })));
             l.section(tr("Islands"));
             l.note(tr("Drag islands along the bar to arrange them."));
-            for i in Island::ALL.iter().copied().filter(|i| !i.fixed()) {
+            for i in Island::ALL.iter().copied().filter(|i| !i.fixed() && *i != Island::Tray) {
                 let on = cfg.bar.order.contains(&i);
                 l.switch(island_name(i), "", on, Act::Set(Rc::new(move |c| if on { c.bar.order.retain(|x| *x != i) } else { c.bar.order.push(i) })));
             }
@@ -248,6 +262,24 @@ fn rows(l: &mut List, p: Page) {
             for id in &cfg.bar.hidden_apps {
                 let k = id.clone();
                 l.button(&st.app_name(id), tr("Hidden from the bar"), tr("Show again"), Act::Set(Rc::new(move |c| c.bar.hidden_apps.retain(|x| *x != k))));
+            }
+        }
+        Page::Alignment => {
+            l.note(tr("Spread shares the free space between islands."));
+            let choices = [(tr("Left"), BarAlign::Left), (tr("Center"), BarAlign::Center), (tr("Right"), BarAlign::Right), (tr("Spread"), BarAlign::Spread)];
+            for target in std::iter::once(None).chain(cfg.bar.order.iter().copied().map(Some)) {
+                let items = choices.map(|(label, align)| {
+                    let active = target.map_or_else(|| cfg.bar.order.iter().all(|i| cfg.bar.align(*i) == align), |i| cfg.bar.align(i) == align);
+                    let set: Change = Rc::new(move |c| {
+                        for &i in &c.bar.order {
+                            if target.is_none_or(|t| t == i) {
+                                c.bar.alignment.insert(i, align);
+                            }
+                        }
+                    });
+                    (label, active, set)
+                });
+                l.pick(target.map(island_name).unwrap_or(tr("All islands")), "", &items);
             }
         }
         Page::Home => {

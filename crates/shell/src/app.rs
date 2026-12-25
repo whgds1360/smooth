@@ -1464,6 +1464,7 @@ impl App {
         });
         let island = match &what {
             What::Widget(i) => *i,
+            What::Quick(Quick::Tray) => Island::Tray,
             What::Weather | What::Quick(_) => Island::Status,
             What::Windows(_) => Island::Apps,
             _ => Island::Pill,
@@ -1613,7 +1614,7 @@ impl App {
     }
     /// Whether this is already open, in any of its variants.
     pub fn is_open(&self, w: &What, monitor: isize) -> bool {
-        self.shown.panel.as_ref().is_some_and(|p| p.monitor == monitor && (p.what == *w || matches!((&p.what, w), (What::Quick(_), What::Quick(_)))))
+        self.shown.panel.as_ref().is_some_and(|p| p.monitor == monitor && (p.what == *w || matches!((&p.what, w), (What::Quick(a), What::Quick(b)) if *a != Quick::Tray && *b != Quick::Tray)))
     }
 
     // Things that happen to the user.

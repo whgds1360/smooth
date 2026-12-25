@@ -15,6 +15,7 @@ macro_rules! choice {
     };
 }
 
+choice!(BarAlign { Center, Left, Right, Spread });
 choice!(Edge { Bottom, Top });
 choice!(
     /// When the bar leaves by itself.
@@ -84,6 +85,7 @@ impl Engine {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum Island {
+    Tray,
     Status,
     Pill,
     Apps,
@@ -99,7 +101,7 @@ pub enum Island {
 
 impl Island {
     pub const ALL: &'static [Island] =
-        &[Island::Status, Island::Pill, Island::Apps, Island::Memory, Island::Cpu, Island::Disk, Island::Network, Island::Ai, Island::Github, Island::ScreenTime, Island::Wallpaper];
+        &[Island::Tray, Island::Status, Island::Pill, Island::Apps, Island::Memory, Island::Cpu, Island::Disk, Island::Network, Island::Ai, Island::Github, Island::ScreenTime, Island::Wallpaper];
     /// The pill and the apps are the bar itself; the rest can be switched off.
     pub fn fixed(self) -> bool {
         matches!(self, Island::Pill | Island::Apps | Island::Status)
@@ -161,6 +163,7 @@ pub struct Look {
 pub struct Bar {
     pub edge: Edge,
     pub order: Vec<Island>,
+    pub alignment: BTreeMap<Island, BarAlign>,
     pub all_screens: bool,
     pub hide: Hide,
     /// Only while the bar never hides.
@@ -280,11 +283,18 @@ impl Default for Look {
         }
     }
 }
+impl Bar {
+    pub fn align(&self, i: Island) -> BarAlign {
+        self.alignment.get(&i).copied().unwrap_or_default()
+    }
+}
+
 impl Default for Bar {
     fn default() -> Self {
         use Island::*;
         Self {
             edge: Edge::Bottom,
+            alignment: BTreeMap::new(),
             order: vec![Disk, Memory, Cpu, Status, Pill, Apps, Ai],
             all_screens: true,
             hide: Hide::Never,
@@ -413,6 +423,8 @@ mod tests {
     #[test]
     fn round_trip() {
         let mut c = Config::default();
+        c.bar.order.push(Island::Tray);
+        c.bar.alignment.insert(Island::Status, BarAlign::Right);
         c.bar.icons.insert("app".into(), "C:\\x.png".into());
         c.weather.town = Some(Town { name: "Łódź".into(), region: "PL".into(), lat: 51.7, lon: 19.4 });
         c.bar.pins = Some(vec!["a".into()]);

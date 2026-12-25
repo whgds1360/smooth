@@ -2,6 +2,7 @@
 use super::bar::{battery_glyph, net_glyph, percent, volume_glyph};
 use crate::state::*;
 use crate::ui::*;
+use smooth_core::config::Island;
 use smooth_core::i18n::tr;
 use smooth_core::{rect, Rect};
 use smooth_platform::power::Mode;
@@ -31,9 +32,10 @@ fn brightness_never_controls_a_different_screen() {
 
 pub fn size(st: &State, ctx: Ctx, q: Quick) -> (f32, f32) {
     let h = match q {
+        Quick::Tray => return (W, (PAD * 2.0 + 36.0 + tray(st).len().div_ceil(TRAY_COLS).max(1) as f32 * 42.0).min(ctx.h - 100.0)),
         Quick::Main => {
             let sliders = 1.0 + brightness(st, ctx).is_some() as u8 as f32;
-            let n = tray(st).len().div_ceil(TRAY_COLS) as f32;
+            let n = if st.cfg.bar.order.contains(&Island::Tray) { 0.0 } else { tray(st).len().div_ceil(TRAY_COLS) as f32 };
             PAD * 2.0 + 2.0 * 62.0 + 8.0 + 12.0 + sliders * 48.0 + 2.0 * 66.0 + 8.0 + 12.0 + if n > 0.0 { 28.0 + n * 42.0 + 8.0 } else { 0.0 } + 36.0
         }
         Quick::Wifi | Quick::Bluetooth => 440.0,
@@ -46,6 +48,14 @@ pub fn size(st: &State, ctx: Ctx, q: Quick) -> (f32, f32) {
 pub fn draw(ui: &mut Ui, q: Quick) {
     let a = ui.p.area().inset(PAD, PAD);
     match q {
+        Quick::Tray => {
+            let rows = tray(ui.st).len().div_ceil(TRAY_COLS);
+            if rows == 0 {
+                ui.center(tr("Nothing here yet"), a, 13.0, 400, ui.c.dim);
+            } else {
+                ui.out.body = Some((a, 36.0 + rows as f32 * 42.0));
+            }
+        }
         Quick::Main => main(ui, a),
         Quick::Wifi => wifi(ui, a),
         Quick::Bluetooth => bluetooth(ui, a),
@@ -108,6 +118,26 @@ pub fn mode_name(m: Mode) -> &'static str {
         Mode::Efficiency => tr("Efficiency"),
         Mode::Balanced => tr("Balanced"),
         Mode::Performance => tr("Performance"),
+    }
+}
+
+fn tray_icons(ui: &mut Ui, a: &mut Rect) {
+    let (st, c) = (ui.st, ui.c);
+    let icons = tray(st);
+    if !icons.is_empty() {
+        ui.text(tr("In the background"), a.cut_top(28.0).inset(4.0, 0.0), 12.5, 600, c.dim);
+        for row in icons.chunks(TRAY_COLS) {
+            for (i, r) in row.iter().zip(a.cut_top(42.0).columns(TRAY_COLS, 0.0)) {
+                let t = &st.tray[*i];
+                let q = r.center(38.0, 38.0);
+                let tip = if t.tip.is_empty() { tr("App in the background").to_string() } else { t.tip.replace(['\r', '\n'], " ") };
+                let s = ui.spot(q, &tip, 11.0, Act::Tray(*i));
+                s.alt = Act::TrayMenu(*i);
+                s.tip = Some(tip);
+                ui.picture(&IconRef::File(format!("tray:{i}")), q.center(16.0, 16.0));
+            }
+        }
+        a.cut_top(8.0);
     }
 }
 
@@ -187,21 +217,8 @@ fn main(ui: &mut Ui, mut a: Rect) {
         a.cut_top(8.0);
     }
     a.cut_top(4.0);
-    let icons = tray(st);
-    if !icons.is_empty() {
-        ui.text(tr("In the background"), a.cut_top(28.0).inset(4.0, 0.0), 12.5, 600, c.dim);
-        for row in icons.chunks(TRAY_COLS) {
-            for (i, r) in row.iter().zip(a.cut_top(42.0).columns(TRAY_COLS, 0.0)) {
-                let t = &st.tray[*i];
-                let q = r.center(38.0, 38.0);
-                let tip = if t.tip.is_empty() { tr("App in the background").to_string() } else { t.tip.replace(['\r', '\n'], " ") };
-                let s = ui.spot(q, &tip, 11.0, Act::Tray(*i));
-                s.alt = Act::TrayMenu(*i);
-                s.tip = Some(tip);
-                ui.picture(&IconRef::File(format!("tray:{i}")), q.center(16.0, 16.0));
-            }
-        }
-        a.cut_top(8.0);
+    if !st.cfg.bar.order.contains(&Island::Tray) {
+        tray_icons(ui, &mut a);
     }
     let mut foot = a.cut_top(36.0);
     ui.icon_button(foot.cut_right(36.0), g::POWER, tr("Power"), Act::Open(What::Menu(Menu::Power)));
@@ -307,6 +324,7 @@ pub fn body(ui: &mut Ui, q: Quick) {
     let (st, c) = (ui.st, ui.c);
     let mut a = ui.p.area();
     match q {
+        Quick::Tray => tray_icons(ui, &mut a),
         Quick::Wifi => {
             for w in &st.net.networks {
                 let r = a.cut_top(48.0).inset(0.0, 2.0);

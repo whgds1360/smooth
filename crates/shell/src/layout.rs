@@ -3,7 +3,7 @@ use crate::state::State;
 use crate::ui::Ctx;
 use crate::views::bar;
 use smooth_compose::painter::Shared;
-use smooth_core::config::{Edge, Island};
+use smooth_core::config::{Bar, BarAlign, Edge, Island};
 use smooth_core::layout::{fit_apps, grow, row, Item, Placed};
 use smooth_core::{rect, Rect};
 use std::cmp::Ordering;
@@ -12,6 +12,43 @@ pub const GAP: f32 = 8.0;
 pub const MARGIN: f32 = 8.0;
 /// The strip kept free for the bar.
 pub const STRIP: f32 = bar::PILL_H + MARGIN * 2.0 - 4.0;
+
+/// Pack each edge first. A centred group moves only when an edge would cover it.
+fn arrange(items: &[Item<Island>], bar: &Bar, width: f32) -> Vec<Placed<Island>> {
+    use BarAlign::*;
+    let group = |a| items.iter().copied().filter(|i| bar.align(i.kind) == a).collect::<Vec<_>>();
+    let (left, center, right, spread) = (group(Left), group(Center), group(Right), group(Spread));
+    if center.len() == items.len() {
+        return row(items, width, GAP);
+    }
+    let space = |v: &[Item<Island>]| v.iter().map(|i| i.w + GAP).sum::<f32>();
+    let mut placed = Vec::new();
+    let mut pack = |v: &[Item<Island>], mut x: f32, extra: f32| {
+        for i in v {
+            placed.push(Placed { kind: i.kind, x: x.round(), w: i.w });
+            x += i.w + GAP + extra;
+        }
+    };
+    let start = MARGIN + space(&left);
+    let end = width - MARGIN + GAP - space(&right);
+    pack(&left, MARGIN, 0.0);
+    if center.is_empty() {
+        let free = (end - start - space(&spread)).max(0.0);
+        let x = if spread.len() == 1 { start + free / 2.0 } else { start };
+        pack(&spread, x, free / spread.len().saturating_sub(1).max(1) as f32);
+    } else {
+        let (before, after) = spread.split_at(spread.len().div_ceil(2));
+        let lo = start + space(before);
+        let hi = end - space(after) - space(&center);
+        let x = ((width + GAP - space(&center)) / 2.0).clamp(lo, hi.max(lo));
+        pack(before, start, (x - lo) / before.len().max(1) as f32);
+        pack(&center, x, 0.0);
+        let gap = (hi - x).max(0.0) / after.len().max(1) as f32;
+        pack(after, x + space(&center) + gap, gap);
+    }
+    pack(&right, end, 0.0);
+    placed
+}
 
 /// Places in units of the interface, on a screen of `w`×`h` such units. Fills in `ctx.apps`.
 /// `grown`: an island that has turned into a panel of that size; the others make room for it.
@@ -30,16 +67,17 @@ pub fn islands(st: &State, sh: &Shared, ctx: &mut Ctx, grown: Option<(Island, (f
         }
         // Too tight: apps matter more than the widgets, and those furthest from the pill go first.
         let far = |i: &Item<Island>| order.iter().position(|o| *o == i.kind).unwrap_or(mid).abs_diff(mid);
-        let Some(out) = items.iter().filter(|i| !i.kind.fixed()).max_by_key(|i| far(i)).map(|i| i.kind) else { break };
+        let Some(out) = items.iter().filter(|i| !i.kind.fixed() && i.kind != Island::Tray).max_by_key(|i| far(i)).map(|i| i.kind) else { break };
         items.retain(|i| i.kind != out);
     }
     for i in items.iter_mut().filter(|i| i.kind == Island::Apps) {
         i.w = bar::size(st, sh, *ctx, Island::Apps).0;
     }
-    let mut placed = row(&items, ctx.w, GAP);
+    let mut placed = arrange(&items, &st.cfg.bar, ctx.w);
     if let Some((i, s)) = grown {
         // A panel stays over its island, and one from the side opens away from the pill.
-        let at = order.iter().position(|o| *o == i).unwrap_or(mid);
+        let mid = placed.iter().position(|p| p.kind == Island::Pill).unwrap_or(0);
+        let at = placed.iter().position(|p| p.kind == i).unwrap_or(mid);
         let hold = match at.cmp(&mid) {
             Ordering::Less => 1.0,
             Ordering::Equal => 0.5,
@@ -111,6 +149,21 @@ mod tests {
             }
         }
     }
+    #[test]
+    fn alignment_keeps_the_clock_at_the_edge() {
+        use Island::*;
+        let mut bar = Bar::default();
+        let items = [Status, Apps, Tray, Pill].map(|kind| Item { kind, w: 40.0 });
+        bar.alignment.insert(Status, BarAlign::Right);
+        bar.alignment.insert(Tray, BarAlign::Left);
+        let v = arrange(&items, &bar, 800.0);
+        assert_eq!((v[0].kind, v[0].x, v[3].kind, v[3].x), (Tray, 8.0, Status, 752.0));
+        assert_eq!(v[1].x, 356.0);
+        for i in items { bar.alignment.insert(i.kind, BarAlign::Spread); }
+        let v = arrange(&items, &bar, 800.0);
+        assert_eq!(v.iter().map(|p| p.x).collect::<Vec<_>>(), [8.0, 256.0, 504.0, 752.0]);
+    }
+
     #[test]
     fn a_full_bar_gives_up_widgets_before_apps() {
         let sh = shared();
