@@ -214,7 +214,6 @@ pub enum Act {
     Autostart(bool),
     ClaudeSetup,
     /// Ask for a new version now.
-    ExplorerGlass,
     LookForUpdate,
     Update,
     ColorPicker,

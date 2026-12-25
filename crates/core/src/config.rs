@@ -154,6 +154,8 @@ pub struct Look {
     pub font: String,
     pub style: MotionStyle,
     pub speed: MotionSpeed,
+    pub transparent_explorer: bool,
+    pub transparent_console: bool,
     pub marquee: bool,
     pub album_colour: bool,
 }
@@ -280,6 +282,8 @@ impl Default for Look {
             font: String::new(),
             style: MotionStyle::Springy,
             speed: MotionSpeed::Normal,
+            transparent_explorer: false,
+            transparent_console: false,
             marquee: true,
             album_colour: true,
         }
