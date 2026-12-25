@@ -491,3 +491,6 @@ Right = Справа
 Spread = По ширине
 All islands = Все островки
 Tray size = Размер трея
+Move up = Выше
+Move down = Ниже
+Use the arrows to change the order within each alignment group. = Стрелки меняют порядок островков с одинаковым выравниванием.

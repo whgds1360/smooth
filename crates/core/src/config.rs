@@ -286,6 +286,25 @@ impl Default for Look {
     }
 }
 impl Bar {
+    /// Keep a hidden pill in its slot when two visible neighbours trade places.
+    pub fn neighbour(&self, island: Island, earlier: bool) -> Option<Island> {
+        let at = self.order.iter().position(|i| *i == island)?;
+        let same = |i: &&Island| (!self.hide_pill || **i != Island::Pill) && self.align(**i) == self.align(island);
+        if earlier {
+            self.order[..at].iter().rev().find(same).copied()
+        } else {
+            self.order[at + 1..].iter().find(same).copied()
+        }
+    }
+
+    pub fn move_island(&mut self, island: Island, earlier: bool) {
+        if let Some(other) = self.neighbour(island, earlier) {
+            let at = |i| self.order.iter().position(|x| *x == i).unwrap();
+            let (a, b) = (at(island), at(other));
+            self.order.swap(a, b);
+        }
+    }
+
     pub fn align(&self, i: Island) -> BarAlign {
         self.alignment.get(&i).copied().unwrap_or_default()
     }
@@ -424,6 +443,21 @@ impl Config {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn order_skips_hidden_islands_and_other_groups() {
+        use Island::*;
+        let mut c = Config::default();
+        let b = &mut c.bar;
+        b.order = vec![Status, Apps, Pill, Tray];
+        b.hide_pill = true;
+        b.alignment.insert(Apps, BarAlign::Left);
+        assert_eq!(b.neighbour(Status, true), None);
+        b.move_island(Tray, true);
+        assert_eq!(b.order, [Tray, Apps, Pill, Status]);
+        assert_eq!(Config::parse(&toml::to_string_pretty(&c).unwrap()), c);
+        c.bar.move_island(Tray, false);
+        assert_eq!(c.bar.order, [Status, Apps, Pill, Tray]);
+    }
     #[test]
     fn round_trip() {
         let mut c = Config::default();

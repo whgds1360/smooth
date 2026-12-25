@@ -126,9 +126,26 @@ impl List<'_, '_, '_> {
         }
     }
     fn pick(&mut self, title: &str, sub: &str, items: &[Pick]) {
+        self.ordered_pick(title, sub, items, None);
+    }
+    fn ordered_pick(&mut self, title: &str, sub: &str, items: &[Pick], island: Option<Island>) {
         let w = items.iter().map(|i| self.ui.p.measure(i.0, 12.5, 600)).fold(0.0, f32::max) + 26.0;
         let w = (w * items.len() as f32).min((self.a.w - 2.0 * ROW_PAD) * 0.62);
-        let Some(q) = self.row(title, sub, w) else { return };
+        let buttons = if island.is_some() { 68.0 } else { 0.0 };
+        let Some(q) = self.row(title, sub, w + buttons) else { return };
+        if let Some(i) = island {
+            for (earlier, glyph, label, offset) in [(true, g::UP, tr("Move up"), 66.0), (false, g::DOWN, tr("Move down"), 36.0)] {
+                let button = rect(q.right() - w - offset, q.cy() - 15.0, 30.0, 30.0);
+                if self.ui.st.cfg.bar.neighbour(i, earlier).is_some() {
+                    let act = Act::Set(Rc::new(move |c| c.bar.move_island(i, earlier)));
+                    let spot = self.ui.icon_button(button, glyph, label, act);
+                    spot.detail = title.into();
+                    spot.tip = Some(label.into());
+                } else {
+                    self.ui.p.icon(glyph, button, 15.0, self.ui.c.faint.alpha(0.35));
+                }
+            }
+        }
         let r = rect(q.right() - w, q.cy() - 17.0, w, 34.0);
         let v: Vec<_> = items.iter().map(|(l, on, f)| (l.to_string(), *on, Act::Set(f.clone()))).collect();
         let from = self.ui.out.spots.len();
@@ -263,11 +280,14 @@ fn rows(l: &mut List, p: Page) {
             }
         }
         Page::Alignment => {
+            l.note(tr("Use the arrows to change the order within each alignment group."));
             l.note(tr("Spread shares the free space between islands."));
             let choices = [(tr("Left"), BarAlign::Left), (tr("Center"), BarAlign::Center), (tr("Right"), BarAlign::Right), (tr("Spread"), BarAlign::Spread)];
-            for target in std::iter::once(None).chain(cfg.bar.order.iter().copied().filter(|i| !cfg.bar.hide_pill || *i != Island::Pill).map(Some)) {
+            let mut visible: Vec<_> = cfg.bar.order.iter().copied().filter(|i| !cfg.bar.hide_pill || *i != Island::Pill).collect();
+            visible.sort_by_key(|i| choices.iter().position(|(_, a)| *a == cfg.bar.align(*i)));
+            for target in std::iter::once(None).chain(visible.iter().copied().map(Some)) {
                 let items = choices.map(|(label, align)| {
-                    let active = target.map_or_else(|| cfg.bar.order.iter().all(|i| cfg.bar.align(*i) == align), |i| cfg.bar.align(i) == align);
+                    let active = target.map_or_else(|| visible.iter().all(|i| cfg.bar.align(*i) == align), |i| cfg.bar.align(i) == align);
                     let set: Change = Rc::new(move |c| {
                         for &i in &c.bar.order {
                             if target.is_none_or(|t| t == i) {
@@ -277,7 +297,7 @@ fn rows(l: &mut List, p: Page) {
                     });
                     (label, active, set)
                 });
-                l.pick(target.map(island_name).unwrap_or(tr("All islands")), "", &items);
+                l.ordered_pick(target.map(island_name).unwrap_or(tr("All islands")), "", &items, target);
             }
         }
         Page::Home => {
