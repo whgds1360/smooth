@@ -3,6 +3,22 @@ use super::*;
 
 const ALPHA: u8 = 218;
 
+fn layer(h: HWND, enable: bool) -> bool {
+    unsafe {
+        let style = GetWindowLongW(h, GWL_EXSTYLE);
+        let bit = WS_EX_LAYERED.0 as i32;
+        if (style & bit != 0) != enable {
+            SetWindowLongW(h, GWL_EXSTYLE, if enable { style | bit } else { style & !bit });
+            if (GetWindowLongW(h, GWL_EXSTYLE) & bit != 0) != enable {
+                return false;
+            }
+            let flags = SWP_FRAMECHANGED | SWP_NOSIZE | SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_ASYNCWINDOWPOS;
+            let _ = SetWindowPos(h, None, 0, 0, 0, 0, flags);
+        }
+        true
+    }
+}
+
 pub(super) fn wanted(name: &str, explorer: bool, console: bool) -> bool {
     match name {
         "CabinetWClass" | "ExploreWClass" => explorer,
@@ -23,12 +39,9 @@ impl Original {
     // original attributes for restoration even when it resets our alpha.
     fn refresh(&self, h: HWND) {
         unsafe {
-            let style = GetWindowLongW(h, GWL_EXSTYLE);
-            let layered = WS_EX_LAYERED.0 as i32;
-            if style & layered == 0 {
-                SetWindowLongW(h, GWL_EXSTYLE, style | layered);
-                if SetLayeredWindowAttributes(h, self.key, ALPHA, self.flags | LWA_ALPHA).is_err() {
-                    SetWindowLongW(h, GWL_EXSTYLE, style);
+            if GetWindowLongW(h, GWL_EXSTYLE) & WS_EX_LAYERED.0 as i32 == 0 {
+                if layer(h, true) && SetLayeredWindowAttributes(h, self.key, ALPHA, self.flags | LWA_ALPHA).is_err() {
+                    layer(h, false);
                 }
                 return;
             }
@@ -49,15 +62,12 @@ impl Original {
                 if old.flags.contains(LWA_ALPHA) && old.alpha <= ALPHA {
                     return None;
                 }
-            } else {
-                SetWindowLongW(h, GWL_EXSTYLE, style | WS_EX_LAYERED.0 as i32);
-                if GetWindowLongW(h, GWL_EXSTYLE) & WS_EX_LAYERED.0 as i32 == 0 {
-                    return None;
-                }
+            } else if !layer(h, true) {
+                return None;
             }
             if SetLayeredWindowAttributes(h, old.key, ALPHA, old.flags | LWA_ALPHA).is_err() {
                 if old.flags.0 == 0 {
-                    SetWindowLongW(h, GWL_EXSTYLE, style);
+                    layer(h, false);
                 }
                 return None;
             }
@@ -67,16 +77,21 @@ impl Original {
 
     fn restore(&self, h: HWND) {
         unsafe {
-            let mut alpha = 0;
-            if pid(h) != self.pid || GetLayeredWindowAttributes(h, None, Some(&mut alpha), None).is_err() || alpha != ALPHA {
+            let (mut alpha, mut key, mut flags) = (0, COLORREF(0), LAYERED_WINDOW_ATTRIBUTES_FLAGS::default());
+            if pid(h) != self.pid || GetLayeredWindowAttributes(h, Some(&mut key), Some(&mut alpha), Some(&mut flags)).is_err() {
                 return;
             }
-            if self.flags.0 == 0 {
-                let style = GetWindowLongW(h, GWL_EXSTYLE);
-                SetWindowLongW(h, GWL_EXSTYLE, style & !(WS_EX_LAYERED.0 as i32));
+            // A frame reset can race the off switch. Leave any new translucency
+            // and colour key alone, including one set after our last refresh.
+            if !flags.contains(LWA_ALPHA) || !matches!(alpha, ALPHA | 255) {
+                return;
+            }
+            let restore = (flags & LWA_COLORKEY) | (self.flags & LWA_ALPHA);
+            if restore.0 == 0 {
+                layer(h, false);
                 let _ = RedrawWindow(Some(h), None, None, RDW_INVALIDATE | RDW_FRAME | RDW_ALLCHILDREN);
             } else {
-                let _ = SetLayeredWindowAttributes(h, self.key, self.alpha, self.flags);
+                let _ = SetLayeredWindowAttributes(h, key, self.alpha, restore);
             }
         }
     }
@@ -115,10 +130,12 @@ impl Opacity {
                 }
             }
         }
-        for w in list {
-            let h = hwnd(w.hwnd);
-            if console && wanted(&class(h), false, true) {
-                self.track(h);
+        if console {
+            for w in list {
+                let h = hwnd(w.hwnd);
+                if wanted(&class(h), false, true) {
+                    self.track(h);
+                }
             }
         }
     }
@@ -143,6 +160,42 @@ impl Drop for Opacity {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn switching_off_during_a_frame_reset_removes_only_our_layer() {
+        unsafe {
+            let h = CreateWindowExW(WS_EX_TOOLWINDOW, w!("STATIC"), None, WS_POPUP, 0, 0, 80, 80, None, None, None, None).unwrap();
+            let style = GetWindowLongW(h, GWL_EXSTYLE);
+            let old = Original::apply(h).unwrap();
+            SetLayeredWindowAttributes(h, COLORREF(0), 255, LWA_ALPHA).unwrap();
+            old.restore(h);
+            assert_eq!(GetWindowLongW(h, GWL_EXSTYLE), style);
+            let old = Original::apply(h).unwrap();
+            SetLayeredWindowAttributes(h, COLORREF(0), 160, LWA_ALPHA).unwrap();
+            old.refresh(h);
+            old.restore(h);
+            let mut alpha = 0;
+            GetLayeredWindowAttributes(h, None, Some(&mut alpha), None).unwrap();
+            assert_eq!(alpha, 160);
+            DestroyWindow(h).unwrap();
+        }
+    }
+
+    #[test]
+    fn disabling_transparency_preserves_a_new_colour_key() {
+        unsafe {
+            let h = CreateWindowExW(WS_EX_LAYERED, w!("STATIC"), None, WS_POPUP, 0, 0, 80, 80, None, None, None, None).unwrap();
+            SetLayeredWindowAttributes(h, COLORREF(1), 240, LWA_ALPHA | LWA_COLORKEY).unwrap();
+            let old = Original::apply(h).unwrap();
+            SetLayeredWindowAttributes(h, COLORREF(2), 255, LWA_ALPHA | LWA_COLORKEY).unwrap();
+            old.refresh(h);
+            old.restore(h);
+            let (mut key, mut alpha) = (COLORREF(0), 0);
+            GetLayeredWindowAttributes(h, Some(&mut key), Some(&mut alpha), None).unwrap();
+            assert_eq!((key.0, alpha), (2, 240));
+            DestroyWindow(h).unwrap();
+        }
+    }
 
     #[test]
     fn separate_switches_leave_the_desktop_alone() {
