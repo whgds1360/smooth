@@ -21,6 +21,7 @@ fn page(p: Page) -> (char, &'static str) {
     match p {
         Page::General => (g::SETTINGS, tr("General")),
         Page::Look => (g::BRUSH, tr("Appearance")),
+        Page::AppLook { .. } => (g::APPS, tr("App appearance settings")),
         Page::Bar => (g::APPS, tr("Bar")),
         Page::Alignment => (g::ALIGN, tr("Alignment")),
         Page::Home => (g::HOME, tr("Home panel")),
@@ -48,7 +49,7 @@ pub fn draw(ui: &mut Ui, p: Page) {
     let row = ((nav.h - 12.0) / (Page::ALL.len() + 1) as f32).min(40.0);
     for x in Page::ALL {
         let r = nav.cut_top(row).inset(0.0, 1.5);
-        let on = x == p;
+        let on = x == p || (x == Page::Look && matches!(p, Page::AppLook { .. }));
         let (gl, name) = page(x);
         if on {
             ui.out.ring = Some((r, 12.0));
@@ -74,6 +75,10 @@ pub fn draw(ui: &mut Ui, p: Page) {
     let mut a = a.inset(26.0, 16.0);
     let mut head = a.cut_top(42.0);
     ui.icon_button(head.cut_right(34.0).center(32.0, 32.0), g::CLOSE, tr("Close"), Act::Close);
+    if matches!(p, Page::AppLook { .. }) {
+        ui.icon_button(head.cut_left(40.0).center(32.0, 32.0), g::BACK, tr("Back"), Act::Open(What::Settings(Page::Look)));
+        head.cut_left(6.0);
+    }
     ui.text(page(p).1, head, 20.0, 600, c.text);
     a.cut_top(8.0);
     // Measure the page by laying it out without painting.
@@ -126,6 +131,12 @@ impl List<'_, '_, '_> {
             self.ui.text(sub, rect(q.x, q.y + 29.0, w, 18.0), 12.0, 400, c.faint);
         }
         Some(r)
+    }
+    fn link(&mut self, title: &str, arrow: char, page: Page) {
+        if let Some(r) = self.card(title, "", 24.0) {
+            self.ui.p.icon(arrow, r.inset(ROW_PAD, 0.0).cut_right(20.0), 13.0, self.ui.c.dim);
+            self.ui.spot(r, title, ROW_RADIUS, Act::Open(What::Settings(page)));
+        }
     }
     fn toggle(&mut self, title: &str, sub: &str, on: bool, f: fn(&mut Config)) {
         self.switch(title, sub, on, Act::Set(Rc::new(f)));
@@ -240,12 +251,9 @@ fn rows(l: &mut List, p: Page) {
                 let r = rect(q.right() - 220.0, q.cy() - 15.0, 220.0, 30.0);
                 l.ui.slider(r, (cfg.look.tint - 0.3) / 0.65, None, tr("Tint"), Slide::Tint);
             }
-            l.toggle(tr("Transparent File Explorer"), "", cfg.look.transparent_explorer, |c| c.look.transparent_explorer ^= true);
-            l.toggle(tr("Transparent CMD and Windows Terminal"), "", cfg.look.transparent_console, |c| c.look.transparent_console ^= true);
             accent(l);
             l.toggle(tr("Accent the selection rectangle"), tr("Also changes system selection and link colours"), cfg.look.accent_selection, |c| c.look.accent_selection ^= true);
-            l.toggle(tr("Accent File Explorer"), tr("Window frame and drive bars in This PC (experimental)"), cfg.look.accent_explorer, |c| c.look.accent_explorer ^= true);
-            l.toggle(tr("Accent CMD and Windows Terminal"), tr("Window frame and CMD text after restarting the terminal"), cfg.look.accent_console, |c| c.look.accent_console ^= true);
+            l.link(tr("App appearance settings"), g::RIGHT, Page::AppLook { explorer: false, console: false });
             l.field(tr("Typeface"), tr("Name of an installed font; empty for the system one"), Field::Font, "Segoe UI");
             l.section(tr("Motion"));
             l.pick(tr("Character"), "", picks!(cfg.look.style, look.style; tr("Springy") => MotionStyle::Springy, tr("Calm") => MotionStyle::Calm));
@@ -254,6 +262,18 @@ fn rows(l: &mut List, p: Page) {
             l.toggle(tr("Colour from the album cover"), "", cfg.look.album_colour, |c| c.look.album_colour ^= true);
             if !st.look.animations {
                 l.note(tr("Animation effects are switched off in Windows, so everything appears at once here too."));
+            }
+        }
+        Page::AppLook { explorer, console } => {
+            l.link(tr("File Explorer"), if explorer { g::UP } else { g::DOWN }, Page::AppLook { explorer: !explorer, console });
+            if explorer {
+                l.toggle(tr("Accent File Explorer"), tr("Window frame and drive bars in This PC (experimental)"), cfg.look.accent_explorer, |c| c.look.accent_explorer ^= true);
+                l.toggle(tr("Transparent File Explorer"), "", cfg.look.transparent_explorer, |c| c.look.transparent_explorer ^= true);
+            }
+            l.link(tr("CMD and Windows Terminal"), if console { g::UP } else { g::DOWN }, Page::AppLook { explorer, console: !console });
+            if console {
+                l.toggle(tr("Accent CMD and Windows Terminal"), tr("Window frame and CMD text after restarting the terminal"), cfg.look.accent_console, |c| c.look.accent_console ^= true);
+                l.toggle(tr("Transparent CMD and Windows Terminal"), "", cfg.look.transparent_console, |c| c.look.transparent_console ^= true);
             }
         }
         Page::Bar => {

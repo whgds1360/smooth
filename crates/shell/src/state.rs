@@ -75,6 +75,7 @@ pub enum Menu {
 pub enum Page {
     General,
     Look,
+    AppLook { explorer: bool, console: bool },
     Bar,
     Alignment,
     Home,
