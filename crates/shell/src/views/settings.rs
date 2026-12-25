@@ -44,8 +44,10 @@ pub fn draw(ui: &mut Ui, p: Page) {
     top.cut_left(10.0);
     ui.text(smooth_core::APP, top, 15.0, 600, c.text);
     nav.cut_top(6.0);
+    // Leave room for Quit even when the screen is shorter than the settings page.
+    let row = ((nav.h - 12.0) / (Page::ALL.len() + 1) as f32).min(40.0);
     for x in Page::ALL {
-        let r = nav.cut_top(40.0).inset(0.0, 1.5);
+        let r = nav.cut_top(row).inset(0.0, 1.5);
         let on = x == p;
         let (gl, name) = page(x);
         if on {
@@ -60,6 +62,14 @@ pub fn draw(ui: &mut Ui, p: Page) {
             ui.p.circle(r.right() - 14.0, r.cy(), 3.5, c.accent);
         }
     }
+    let quit = rect(nav.x, nav.bottom() - row, nav.w, row).inset(0.0, 1.5);
+    ui.p.fill(rect(quit.x + 10.0, quit.y - 7.0, quit.w - 20.0, 1.0), 0.0, c.line);
+    let s = ui.spot(quit, tr("Quit"), 12.0, Act::Quit);
+    s.tip = Some(tr("The Windows taskbar comes back at once").into());
+    let mut q = quit.inset(11.0, 0.0);
+    ui.p.icon(g::SIGN_OUT, q.cut_left(18.0), 15.0, c.dim);
+    q.cut_left(11.0);
+    ui.text(tr("Quit"), q, 13.0, 400, c.text);
     ui.p.fill(rect(a.x, a.y + 16.0, 1.0, a.h - 32.0), 0.0, c.line);
     let mut a = a.inset(26.0, 16.0);
     let mut head = a.cut_top(42.0);
