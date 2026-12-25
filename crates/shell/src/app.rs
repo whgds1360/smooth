@@ -587,7 +587,7 @@ impl App {
             Tick::Reveal => {
                 if let Some(s) = self.screens.iter().find(|s| s.side != Side::Here && !self.covered.contains(&s.m.id) && self.at_edge(s)) {
                     self.revealed = Some(s.m.id);
-                    // Both auto-hide bars respond to the same edge. Check again during Explorer's animation.
+                    // A recreated taskbar may briefly share this edge.
                     self.check_taskbar(80);
                     self.look_around();
                 }
@@ -1234,9 +1234,10 @@ impl App {
     fn reserve(&mut self) {
         let c = &self.st.cfg;
         wins::FOLLOW.store(c.bar.hide == Hide::Covered, Relaxed);
-        let on = c.bar.reserve_space && c.bar.hide == Hide::Never && self.replacing_taskbar();
+        let replacing = self.replacing_taskbar();
+        let on = c.bar.reserve_space && c.bar.hide == Hide::Never && replacing;
         for s in &mut self.screens {
-            s.reserve(&self.st, on);
+            s.reserve(&self.st, on, replacing);
         }
     }
 

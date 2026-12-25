@@ -138,6 +138,7 @@ pub struct Overlay {
     thumbs: Thumbs,
     thumbs_at: Option<Instant>,
     strip: Option<Strip>,
+    replacing_taskbar: bool,
     pub bar: Vec<(Island, Surface)>,
     /// What takes each of them over the edge and back.
     carriers: Vec<(Island, Carrier)>,
@@ -204,6 +205,7 @@ impl Overlay {
             thumbs: Thumbs::new(show),
             thumbs_at: None,
             strip: None,
+            replacing_taskbar: false,
             bar: vec![],
             carriers: vec![],
             pop: None,
@@ -263,7 +265,11 @@ impl Overlay {
     }
 
     /// Keep maximised windows off the bar.
-    pub fn reserve(&mut self, st: &State, on: bool) {
+    pub fn reserve(&mut self, st: &State, on: bool, replacing: bool) {
+        if self.replacing_taskbar != replacing {
+            self.replacing_taskbar = replacing;
+            self.mask(st);
+        }
         if !on {
             self.strip = None;
             return;
@@ -507,11 +513,8 @@ impl Overlay {
     fn mask(&mut self, st: &State) {
         let k = self.scale;
         let mut v: Vec<_> = vec![];
-        if self.side != Side::Here && !self.kept_off {
-            // A thread at the edge brings the bar back.
-            let strip = (2.0 * k).round().max(2.0) as i32;
-            let y = if st.cfg.bar.edge == Edge::Bottom { self.m.h - strip } else { 0 };
-            v.push((0, y, self.m.w, y + strip, 0));
+        if let Some(strip) = edge_strip(self.side, self.kept_off, self.replacing_taskbar, st.cfg.bar.edge, k, self.m.w, self.m.h) {
+            v.push(strip);
         }
         let resting: Vec<Rect> = self.bar.iter().filter(|b| self.side.shows(b.0) && matches!(b.1.what, What::Island(_))).map(|b| b.1.rect).collect();
         for r in resting {
@@ -845,9 +848,51 @@ impl Drop for Overlay {
     }
 }
 
+/// Keep the outer pixel at both ends of the bar after the islands finish
+/// sliding in. A hidden bar has a slightly taller target for revealing it.
+fn edge_strip(side: Side, fullscreen: bool, replacing: bool, edge: Edge, scale: f32, w: i32, h: i32) -> Option<(i32, i32, i32, i32, i32)> {
+    if fullscreen || (side == Side::Here && !replacing) {
+        return None;
+    }
+    let height = if side == Side::Here { 1 } else { (2.0 * scale).round().max(2.0) as i32 };
+    let y = if edge == Edge::Bottom { h - height } else { 0 };
+    Some((0, y, w, y + height, 0))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn both_corners_stay_covered_after_reveal_except_in_fullscreen_or_trial() {
+        let strip = |side, full, replace, edge| edge_strip(side, full, replace, edge, 1.5, 1920, 1080);
+        assert_eq!(strip(Side::Gone, false, true, Edge::Bottom), Some((0, 1077, 1920, 1080, 0)));
+        assert_eq!(strip(Side::Here, false, true, Edge::Bottom), Some((0, 1079, 1920, 1080, 0)));
+        assert_eq!(strip(Side::Here, false, true, Edge::Top), Some((0, 0, 1920, 1, 0)));
+        assert_eq!(strip(Side::Here, true, true, Edge::Bottom), None);
+        assert_eq!(strip(Side::Here, false, false, Edge::Bottom), None);
+    }
+
+    #[test]
+    fn win32_input_region_covers_both_ends_but_leaves_the_desktop_above_free() {
+        use windows::Win32::Graphics::Gdi::*;
+        use windows::Win32::UI::WindowsAndMessaging::*;
+        unsafe {
+            let h = CreateWindowExW(WS_EX_TOOLWINDOW, w!("STATIC"), None, WS_POPUP, 0, 0, 1920, 1080, None, None, None, None).unwrap();
+            let region = CreateRectRgn(0, 0, 0, 0);
+            for side in [Side::Gone, Side::Here] {
+                let strip = edge_strip(side, false, true, Edge::Bottom, 1.0, 1920, 1080).unwrap();
+                win::region(smooth_platform::util::id(h), &[strip, (500, 1010, 1420, 1080, 20)]);
+                GetWindowRgn(h, region);
+                for x in [0, 1919] {
+                    assert!(PtInRegion(region, x, 1079).as_bool());
+                    assert!(!PtInRegion(region, x, 1076).as_bool());
+                }
+            }
+            let _ = DeleteObject(region.into());
+            DestroyWindow(h).unwrap();
+        }
+    }
+
     #[test]
     fn the_bar_leaves_only_when_nobody_needs_it() {
         let away = Scene { away: true, ..Default::default() };

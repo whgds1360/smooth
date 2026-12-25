@@ -92,19 +92,33 @@ static RETURNED: AtomicBool = AtomicBool::new(false);
 pub fn hidden() -> bool {
     note().exists()
 }
+fn current_state() -> u32 {
+    unsafe { SHAppBarMessage(ABM_GETSTATE, &mut data(HWND::default())) as u32 }
+}
+
+// Auto-hide gives Explorer a hot edge across the entire monitor, including
+// the gaps beside Smooth. Remove that trigger while preserving other flags.
+fn replacement_state(state: u32) -> u32 {
+    state & !ABS_AUTOHIDE
+}
+
+fn suppress(state: u32) {
+    let target = replacement_state(state);
+    if target != state {
+        set_state(target);
+    }
+    // Changing the mode can show the taskbar again, so hide it last.
+    cover();
+}
+
 pub fn hide() {
     ask(|| {
-        let state = (!hidden()).then(|| unsafe { SHAppBarMessage(ABM_GETSTATE, &mut data(HWND::default())) } as u32);
-        if state.is_some_and(|s| smooth_core::store::write_atomic(&note(), s.to_string().as_bytes()).is_err()) {
+        let state = current_state();
+        if !hidden() && smooth_core::store::write_atomic(&note(), state.to_string().as_bytes()).is_err() {
             return;
         }
         RETURNED.store(false, SeqCst);
-        // Out of sight first: that needs no answer.
-        cover();
-        if state.is_some() {
-            set_state(ABS_AUTOHIDE);
-            cover();
-        }
+        suppress(state);
     });
 }
 /// Explorer can slide an already visible auto-hide window back on screen.
@@ -134,8 +148,7 @@ pub fn cover_again() {
     cover();
     ask(|| {
         if !RETURNED.load(SeqCst) && hidden() {
-            set_state(ABS_AUTOHIDE);
-            cover();
+            suppress(current_state());
         }
     });
 }
@@ -186,7 +199,7 @@ pub fn settle() {
             ok && inside * 2 > (r.right - r.left) * (r.bottom - r.top) && !PtInRect(&r, p).as_bool()
         })
     };
-    let state = unsafe { SHAppBarMessage(ABM_GETSTATE, &mut data(HWND::default())) } as u32;
+    let state = current_state();
     if state & ABS_AUTOHIDE != 0 && !hidden() && stuck() {
         set_state(ABS_ALWAYSONTOP);
         set_state(state);
@@ -254,6 +267,16 @@ pub fn place(args: &[String]) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn replacing_the_taskbar_never_arms_the_windows_hot_edge() {
+        for state in [0, ABS_AUTOHIDE, ABS_ALWAYSONTOP, ABS_AUTOHIDE | ABS_ALWAYSONTOP] {
+            let disabled = replacement_state(state);
+            assert_eq!(disabled & ABS_AUTOHIDE, 0);
+            assert_eq!(disabled & ABS_ALWAYSONTOP, state & ABS_ALWAYSONTOP);
+            assert_eq!(replacement_state(disabled), disabled);
+        }
+    }
+
     #[test]
     fn a_sliding_window_can_be_hidden_repeatedly_without_moving_it() {
         // Exercise the Win32 path on our own off-screen window, never on Explorer.

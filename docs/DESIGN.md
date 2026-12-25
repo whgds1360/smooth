@@ -145,8 +145,8 @@ goes, and a screenshot that nobody took flies back into the pill.
 
 ## Taskbar
 
-1. `hide` writes the current state of the taskbar to `taskbar.txt`, then sets it to hide itself and hides its windows. While the file
-   exists there is something to put back.
+1. `hide` writes the current state of the taskbar to `taskbar.txt`, then clears the auto-hide flag and hides Explorer's windows.
+   Auto-hide would let either corner bring the Windows taskbar back. The file retains the original flags for restoration.
 2. The guard process waits for the main one to end, for whatever reason, and puts it back. It is started by an intermediate process that ends at once,
    so it does not belong to the process tree of the main one and “End process tree” does not reach it.
    If Explorer is down at that moment, the guard keeps trying for ten minutes.
@@ -169,7 +169,8 @@ reaches it), whether the pointer called it back, whether something of it is open
 - The islands are one row in the middle of the screen. A pill that comes out alone takes the middle itself, and slides to its place in the row
   if the rest of the bar follows.
 - With nothing to show, the window is hidden too, so the system can hand the screen to a video or a game directly.
-- The input window keeps a thread of two pixels along the edge. Touching it lights up the place at once, and 30 ms later the bar comes out
+- The input window keeps a thread of two pixels along the edge. While replacing Explorer it keeps the outer pixel across the
+  entire monitor even after the bar appears, except in full screen. Touching the hidden bar lights up the place at once, and 30 ms later the bar comes out
   from there. It leaves once the pointer is 80 units away.
 - What is full screen has the edge to itself, without the thread. A video has buttons down there, and in many games the pointer wanders about
   unseen while the mouse turns the view.
