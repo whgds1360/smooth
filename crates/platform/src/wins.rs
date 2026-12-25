@@ -1,6 +1,8 @@
 //! Open windows: which there are, whose they are, and what can be done with them.
 use crate::util::{file_stem, hwnd, id, process_path, reg_keys, reg_text, text};
 use crate::Post;
+mod accent;
+pub use accent::Accents;
 mod opacity;
 pub use opacity::Opacity;
 use smooth_core::layout::land;

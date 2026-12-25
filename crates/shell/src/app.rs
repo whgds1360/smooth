@@ -219,6 +219,7 @@ pub struct App {
     memory: Memory,
     /// The pins the order of the apps was made for.
     pins_were: Vec<String>,
+    accents: wins::Accents,
     opacity: wins::Opacity,
     quit: bool,
 }
@@ -308,6 +309,7 @@ impl App {
             apps_again: vec![],
             memory: store::load(&crate::update::memory_file()),
             pins_were: vec![],
+            accents: Default::default(),
             opacity: Default::default(),
             quit: false,
         };
@@ -1084,6 +1086,9 @@ impl App {
             reduced: !sys.animations,
         };
         self.st.pal = Palette::new(dark, accent, cfg.look.tint);
+        if !self.run.trial {
+            self.accents.sync(&self.st.wins, &cfg.look, self.st.accent);
+        }
     }
     /// Without transparency in Windows there is nothing to blur.
     fn solid(&self) -> bool {
@@ -1247,6 +1252,9 @@ impl App {
     pub fn windows(&mut self) {
         let list = self.lister.list();
         self.opacity.sync(&list, self.st.cfg.look.transparent_explorer, self.st.cfg.look.transparent_console);
+        if !self.run.trial {
+            self.accents.sync(&list, &self.st.cfg.look, self.st.accent);
+        }
         let st = &mut self.st;
         let apps: Vec<(&str, &str)> = st.apps.iter().map(|a| (a.id.as_str(), a.target.as_str())).collect();
         let mut owner = HashMap::new();
@@ -1995,6 +2003,7 @@ impl App {
         self.quit = true;
     }
     fn leave(&mut self) {
+        self.accents = Default::default();
         self.opacity = Default::default();
         self.screen_time();
         self.save();

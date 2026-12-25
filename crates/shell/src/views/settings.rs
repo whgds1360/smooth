@@ -243,6 +243,9 @@ fn rows(l: &mut List, p: Page) {
             l.toggle(tr("Transparent File Explorer"), "", cfg.look.transparent_explorer, |c| c.look.transparent_explorer ^= true);
             l.toggle(tr("Transparent CMD and Windows Terminal"), "", cfg.look.transparent_console, |c| c.look.transparent_console ^= true);
             accent(l);
+            l.toggle(tr("Accent the selection rectangle"), tr("Also changes system selection and link colours"), cfg.look.accent_selection, |c| c.look.accent_selection ^= true);
+            l.toggle(tr("Accent File Explorer"), tr("Window border and standard title bar"), cfg.look.accent_explorer, |c| c.look.accent_explorer ^= true);
+            l.toggle(tr("Accent CMD and Windows Terminal"), tr("Window border and standard title bar"), cfg.look.accent_console, |c| c.look.accent_console ^= true);
             l.field(tr("Typeface"), tr("Name of an installed font; empty for the system one"), Field::Font, "Segoe UI");
             l.section(tr("Motion"));
             l.pick(tr("Character"), "", picks!(cfg.look.style, look.style; tr("Springy") => MotionStyle::Springy, tr("Calm") => MotionStyle::Calm));

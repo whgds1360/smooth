@@ -3,7 +3,7 @@ use super::*;
 
 const ALPHA: u8 = 218;
 
-fn wanted(name: &str, explorer: bool, console: bool) -> bool {
+pub(super) fn wanted(name: &str, explorer: bool, console: bool) -> bool {
     match name {
         "CabinetWClass" | "ExploreWClass" => explorer,
         "ConsoleWindowClass" | "CASCADIA_HOSTING_WINDOW_CLASS" => console,
