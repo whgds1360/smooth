@@ -48,7 +48,26 @@ pub fn known(en: &str) -> bool {
 
 /// `n` of something, with Polish plural forms: `plural(5, "app", "apps", ["aplikacja", "aplikacje", "aplikacji"])`.
 pub fn plural(n: u64, one: &str, many: &str, pl: [&str; 3]) -> String {
-    let word = if polish() {
+    let word = if russian() {
+        let forms = match one {
+            "file" => ["файл", "файла", "файлов"],
+            "window" => ["окно", "окна", "окон"],
+            "agent waits for you" => ["агент ждёт ответа", "агента ждут ответа", "агентов ждут ответа"],
+            "agent at work" => ["агент работает", "агента работают", "агентов работают"],
+            "item" => ["элемент", "элемента", "элементов"],
+            "character" => ["символ", "символа", "символов"],
+            "day" => ["день", "дня", "дней"],
+            "account with limits" => ["аккаунт с лимитами", "аккаунта с лимитами", "аккаунтов с лимитами"],
+            "reset left to use" => ["сброс доступен", "сброса доступны", "сбросов доступно"],
+            _ => [one, many, many],
+        };
+        match (n % 10, n % 100) {
+            (_, 11..=14) => forms[2],
+            (1, _) => forms[0],
+            (2..=4, _) => forms[1],
+            _ => forms[2],
+        }
+    } else if polish() {
         match (n, n % 10, n % 100) {
             (1, ..) => pl[0],
             (_, 2..=4, t) if !(12..=14).contains(&t) => pl[1],
