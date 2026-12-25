@@ -2,7 +2,7 @@
 use super::bar::{battery_glyph, net_glyph, percent, volume_glyph};
 use crate::state::*;
 use crate::ui::*;
-use smooth_core::config::Island;
+use smooth_core::config::{Island, QuickTile};
 use smooth_core::i18n::tr;
 use smooth_core::{rect, Rect};
 use smooth_platform::power::Mode;
@@ -30,6 +30,28 @@ fn brightness_never_controls_a_different_screen() {
     assert_eq!(brightness(&st, ctx).unwrap().level, 0.3);
 }
 
+const TILE_ROW: f32 = 74.0;
+const EDIT_ROW: f32 = 48.0;
+
+fn visible_tiles(st: &State) -> impl Iterator<Item = QuickTile> + '_ {
+    QuickTile::ALL.iter().copied().filter(|t| !st.cfg.bar.hidden_tiles.contains(t))
+}
+
+#[test]
+fn hidden_tiles_release_whole_rows_and_keep_the_editor_available() {
+    let look = smooth_platform::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, language: smooth_core::config::Lang::En };
+    let mut st = State::new(Default::default(), look);
+    let ctx = Ctx { apps: 10, monitor: 1, w: 1920.0, h: 1080.0 };
+    let height = size(&st, ctx, Quick::Main).1;
+    let editor = size(&st, ctx, Quick::EditTiles);
+    for (i, &tile) in QuickTile::ALL.iter().enumerate() {
+        st.cfg.bar.hidden_tiles.push(tile);
+        assert_eq!(visible_tiles(&st).collect::<Vec<_>>(), &QuickTile::ALL[i + 1..]);
+        assert_eq!(size(&st, ctx, Quick::Main).1, height - ((i + 1) / 4) as f32 * TILE_ROW);
+    }
+    assert_eq!(size(&st, ctx, Quick::EditTiles), editor);
+}
+
 pub fn size(st: &State, ctx: Ctx, q: Quick) -> (f32, f32) {
     let scale = st.cfg.bar.tray_size.factor();
     let h = match q {
@@ -37,8 +59,10 @@ pub fn size(st: &State, ctx: Ctx, q: Quick) -> (f32, f32) {
         Quick::Main => {
             let sliders = 1.0 + brightness(st, ctx).is_some() as u8 as f32;
             let n = if st.cfg.bar.order.contains(&Island::Tray) { 0.0 } else { tray(st).len().div_ceil(TRAY_COLS) as f32 };
-            PAD * 2.0 + 2.0 * 62.0 + 8.0 + 12.0 + sliders * 48.0 + 2.0 * 66.0 + 8.0 + 12.0 + if n > 0.0 { n * 42.0 * scale + 8.0 } else { 0.0 } + 36.0
+            let tiles = visible_tiles(st).count().div_ceil(4) as f32 * TILE_ROW;
+            PAD * 2.0 + 2.0 * 62.0 + 8.0 + 12.0 + sliders * 48.0 + tiles + 4.0 + if n > 0.0 { n * 42.0 * scale + 8.0 } else { 0.0 } + 36.0
         }
+        Quick::EditTiles => PAD * 2.0 + 48.0 + QuickTile::ALL.len() as f32 * EDIT_ROW,
         Quick::Wifi | Quick::Bluetooth => 440.0,
         Quick::Sound => (PAD * 2.0 + 48.0 + 28.0 + st.sound.devices.len() as f32 * 44.0 + 44.0 + st.sound.sessions.len().max(1) as f32 * 56.0).min(620.0),
         Quick::Power => PAD * 2.0 + 48.0 + if st.battery.is_some() { 76.0 } else { 0.0 } + if st.mode.is_some() { 28.0 + 40.0 + 12.0 } else { 0.0 } + 28.0 + st.plans.len() as f32 * 42.0 + 44.0,
@@ -58,6 +82,11 @@ pub fn draw(ui: &mut Ui, q: Quick) {
             }
         }
         Quick::Main => main(ui, a),
+        Quick::EditTiles => {
+            let mut a = a;
+            head(ui, &mut a, tr("Edit quick tiles"), None);
+            ui.out.body = Some((a, QuickTile::ALL.len() as f32 * EDIT_ROW));
+        }
         Quick::Wifi => wifi(ui, a),
         Quick::Bluetooth => bluetooth(ui, a),
         Quick::Sound => {
@@ -142,6 +171,19 @@ fn tray_icons(ui: &mut Ui, a: &mut Rect) {
     }
 }
 
+fn tile_info(tile: QuickTile) -> (char, &'static str) {
+    match tile {
+        QuickTile::Quiet => (g::BELL, tr("Quiet")),
+        QuickTile::Focus => (g::FOCUS, tr("Focus")),
+        QuickTile::Theme => (g::BRUSH, tr("Theme")),
+        QuickTile::Screenshot => (g::PICTURE, tr("Screenshot")),
+        QuickTile::Picker => (g::PICKER, tr("Colour picker")),
+        QuickTile::NightLight => (g::NIGHT, tr("Night light")),
+        QuickTile::Cast => (g::CAST, tr("Cast")),
+        QuickTile::Accessibility => (g::ACCESS, tr("Accessibility")),
+    }
+}
+
 fn main(ui: &mut Ui, mut a: Rect) {
     let (st, c) = (ui.st, ui.c);
     let n = &st.net;
@@ -195,25 +237,26 @@ fn main(ui: &mut Ui, mut a: Rect) {
     a.cut_top(10.0);
 
     let focus = st.timer.as_ref().is_some_and(|t| t.focus);
-    let tiles: [(char, &str, Option<bool>, Act); 8] = [
-        (g::BELL, tr("Quiet"), Some(st.cfg.alerts.do_not_disturb), Act::Set(Rc::new(|c| c.alerts.do_not_disturb ^= true))),
-        (g::FOCUS, tr("Focus"), Some(focus), if focus { Act::TimerStop } else { Act::Focus }),
-        (g::BRUSH, if c.dark { tr("Dark") } else { tr("Light") }, Some(c.dark), {
-            let dark = c.dark;
-            Act::Set(Rc::new(move |c| c.look.theme = if dark { smooth_core::config::Theme::Light } else { smooth_core::config::Theme::Dark }))
-        }),
-        (g::PICTURE, tr("Screenshot"), None, Act::Url("ms-screenclip:".into())),
-        (g::PICKER, tr("Colour picker"), None, Act::ColorPicker),
-        (g::NIGHT, tr("Night light"), None, Act::Url("ms-settings:nightlight".into())),
-        (g::CAST, tr("Cast"), None, Act::Url("ms-settings-connectabledevices:devicediscovery".into())),
-        (g::ACCESS, tr("Accessibility"), None, Act::Url("ms-settings:easeofaccess".into())),
-    ];
-    let mut it = tiles.into_iter();
-    for _ in 0..2 {
-        for r in a.cut_top(66.0).columns(4, 8.0) {
-            if let Some((gl, l, on, act)) = it.next() {
-                small(ui, r, gl, l, on, act);
-            }
+    let mut tiles = visible_tiles(st).peekable();
+    while tiles.peek().is_some() {
+        for (tile, r) in tiles.by_ref().take(4).zip(a.cut_top(TILE_ROW - 8.0).columns(4, 8.0)) {
+            let (glyph, mut label) = tile_info(tile);
+            let (on, act) = match tile {
+                QuickTile::Quiet => (Some(st.cfg.alerts.do_not_disturb), Act::Set(Rc::new(|c| c.alerts.do_not_disturb ^= true))),
+                QuickTile::Focus => (Some(focus), if focus { Act::TimerStop } else { Act::Focus }),
+                QuickTile::Theme => {
+                    use smooth_core::config::Theme;
+                    let dark = c.dark;
+                    label = if dark { tr("Dark") } else { tr("Light") };
+                    (Some(dark), Act::Set(Rc::new(move |c| c.look.theme = if dark { Theme::Light } else { Theme::Dark })))
+                }
+                QuickTile::Screenshot => (None, Act::Url("ms-screenclip:".into())),
+                QuickTile::Picker => (None, Act::ColorPicker),
+                QuickTile::NightLight => (None, Act::Url("ms-settings:nightlight".into())),
+                QuickTile::Cast => (None, Act::Url("ms-settings-connectabledevices:devicediscovery".into())),
+                QuickTile::Accessibility => (None, Act::Url("ms-settings:easeofaccess".into())),
+            };
+            small(ui, r, glyph, label, on, act);
         }
         a.cut_top(8.0);
     }
@@ -222,6 +265,9 @@ fn main(ui: &mut Ui, mut a: Rect) {
         tray_icons(ui, &mut a);
     }
     let mut foot = a.cut_top(36.0);
+    let edit = tr("Edit quick tiles");
+    ui.icon_button(foot.cut_left(36.0), g::EDIT, edit, Act::Open(What::Quick(Quick::EditTiles))).tip = Some(edit.into());
+    foot.cut_left(4.0);
     ui.icon_button(foot.cut_right(36.0), g::POWER, tr("Power"), Act::Open(What::Menu(Menu::Power)));
     ui.icon_button(foot.cut_right(36.0), g::SETTINGS, tr("Settings"), Act::Open(What::Settings(Page::General)));
     ui.icon_button(foot.cut_right(36.0), g::LOCK, tr("Lock"), Act::Session(Session::Lock));
@@ -326,6 +372,28 @@ pub fn body(ui: &mut Ui, q: Quick) {
     let mut a = ui.p.area();
     match q {
         Quick::Tray => tray_icons(ui, &mut a),
+        Quick::EditTiles => {
+            for &tile in QuickTile::ALL {
+                let (glyph, label) = tile_info(tile);
+                let shown = !st.cfg.bar.hidden_tiles.contains(&tile);
+                let r = a.cut_top(EDIT_ROW).inset(0.0, 2.0);
+                ui.p.fill(r, 12.0, c.card);
+                let mut text = r.inset(12.0, 0.0);
+                ui.p.icon(glyph, text.cut_left(24.0), 16.0, if shown { c.accent } else { c.dim });
+                text.cut_left(10.0);
+                text.cut_right(54.0);
+                ui.text(label, text, 13.0, 400, c.text);
+                let change = Act::Set(Rc::new(move |cfg| {
+                    let hidden = &mut cfg.bar.hidden_tiles;
+                    if hidden.contains(&tile) {
+                        hidden.retain(|t| *t != tile);
+                    } else {
+                        hidden.push(tile);
+                    }
+                }));
+                ui.toggle(r, 12.0, 12.0, shown, label, change);
+            }
+        }
         Quick::Wifi => {
             for w in &st.net.networks {
                 let r = a.cut_top(48.0).inset(0.0, 2.0);

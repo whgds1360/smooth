@@ -17,6 +17,7 @@ macro_rules! choice {
 
 choice!(BarAlign { Center, Left, Right, Spread });
 choice!(Edge { Bottom, Top });
+choice!(QuickTile { Quiet, Focus, Theme, Screenshot, Picker, NightLight, Cast, Accessibility });
 choice!(
     /// When the bar leaves by itself.
     Hide { Never, Covered, Always }
@@ -169,6 +170,7 @@ pub struct Bar {
     pub edge: Edge,
     pub order: Vec<Island>,
     pub tray_size: Size,
+    pub hidden_tiles: Vec<QuickTile>,
     pub hide_pill: bool,
     pub alignment: BTreeMap<Island, BarAlign>,
     pub all_screens: bool,
@@ -326,6 +328,7 @@ impl Default for Bar {
         Self {
             edge: Edge::Bottom,
             tray_size: Size::Normal,
+            hidden_tiles: vec![],
             hide_pill: false,
             alignment: BTreeMap::new(),
             order: vec![Disk, Memory, Cpu, Status, Pill, Apps, Ai],
@@ -472,6 +475,7 @@ mod tests {
     fn round_trip() {
         let mut c = Config::default();
         c.bar.tray_size = Size::Large;
+        c.bar.hidden_tiles = vec![QuickTile::Focus, QuickTile::Cast];
         c.bar.hide_pill = true;
         c.bar.order.push(Island::Tray);
         c.bar.alignment.insert(Island::Status, BarAlign::Right);

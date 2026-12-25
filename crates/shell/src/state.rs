@@ -51,6 +51,7 @@ pub enum What {
 pub enum Quick {
     Tray,
     Main,
+    EditTiles,
     Wifi,
     Bluetooth,
     Sound,
