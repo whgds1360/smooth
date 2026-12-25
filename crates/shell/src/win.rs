@@ -70,6 +70,7 @@ thread_local! {
     static IDS: Cell<[u32; 3]> = const { Cell::new([0; 3]) };
 }
 
+const TRAY_CLICK: u32 = WM_APP + 3;
 pub const WAKE: u32 = WM_APP + 1;
 /// Callback of the reserved strips.
 pub const STRIP: u32 = WM_APP + 2;
@@ -119,6 +120,23 @@ unsafe extern "system" fn proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT
         let (x, y) = ((l.0 & 0xffff) as i16 as i32, (l.0 >> 16 & 0xffff) as i16 as i32);
         let [shell, explorer, call] = IDS.get();
         match m {
+            TRAY_CLICK if l.0 as u32 == WM_LBUTTONUP => push(Ev::Call(Call::Show)),
+            TRAY_CLICK if l.0 as u32 == WM_RBUTTONUP => {
+                if let Ok(menu) = CreatePopupMenu() {
+                    let _ = AppendMenuW(menu, MF_STRING, 1, w!("Smooth"));
+                    let _ = AppendMenuW(menu, MF_STRING, 2, &HSTRING::from(smooth_core::i18n::tr("Quit")));
+                    let mut at = POINT::default();
+                    let _ = GetCursorPos(&mut at);
+                    let _ = SetForegroundWindow(h);
+                    let choice = TrackPopupMenu(menu, TPM_RETURNCMD | TPM_RIGHTBUTTON, at.x, at.y, None, h, None);
+                    let _ = DestroyMenu(menu);
+                    match choice.0 {
+                        1 => push(Ev::Call(Call::Show)),
+                        2 => push(Ev::Call(Call::Quit)),
+                        _ => {}
+                    }
+                }
+            }
             WM_MOUSEMOVE => {
                 if WATCHED.replace(me) != me {
                     let mut t = TRACKMOUSEEVENT { cbSize: size_of::<TRACKMOUSEEVENT>() as u32, dwFlags: TME_LEAVE, hwndTrack: h, dwHoverTime: 0 };
@@ -236,6 +254,44 @@ pub fn register() -> Result<()> {
 fn home() -> HSTRING {
     smooth_platform::util::data_dir().as_os_str().into()
 }
+/// Leave Explorer in charge until the user asks for the bar.
+pub fn wait_in_tray(host: isize) -> Result<bool> {
+    use windows::Win32::UI::Shell::{Shell_NotifyIconW, NOTIFYICONDATAW, NIF_ICON, NIF_MESSAGE, NIF_TIP, NIM_ADD, NIM_DELETE};
+    unsafe {
+        let mut data = NOTIFYICONDATAW {
+            cbSize: std::mem::size_of::<NOTIFYICONDATAW>() as u32,
+            hWnd: hwnd(host),
+            uID: 1,
+            uFlags: NIF_ICON | NIF_MESSAGE | NIF_TIP,
+            uCallbackMessage: TRAY_CLICK,
+            hIcon: LoadIconW(Some(GetModuleHandleW(None)?.into()), PCWSTR(1usize as *const u16)).or_else(|_| LoadIconW(None, IDI_APPLICATION))?,
+            ..Default::default()
+        };
+        for (dst, src) in data.szTip.iter_mut().zip("Smooth".encode_utf16()) {
+            *dst = src;
+        }
+        Shell_NotifyIconW(NIM_ADD, &data).ok()?;
+        let mut msg = MSG::default();
+        let show = 'wait: loop {
+            if GetMessageW(&mut msg, None, 0, 0).0 <= 0 {
+                break false;
+            }
+            let _ = TranslateMessage(&msg);
+            DispatchMessageW(&msg);
+            while let Some(event) = next() {
+                match event {
+                    Ev::Call(Call::Show) => break 'wait true,
+                    Ev::Call(Call::Quit) | Ev::Ending => break 'wait false,
+                    Ev::Explorer => { let _ = Shell_NotifyIconW(NIM_ADD, &data); }
+                    _ => {}
+                }
+            }
+        };
+        let _ = Shell_NotifyIconW(NIM_DELETE, &data);
+        Ok(show)
+    }
+}
+
 /// The window that hears about the system. Never shown.
 pub fn host() -> Result<isize> {
     unsafe {

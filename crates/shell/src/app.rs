@@ -227,12 +227,10 @@ pub fn file(name: &str) -> PathBuf {
 }
 
 impl App {
-    pub fn new(run: Run) -> Result<App> {
+    fn new(run: Run, host: isize) -> Result<App> {
         let _ = std::fs::create_dir_all(util::data_dir());
         let cfg = Config::load(&file("config.toml"));
         let look = util::system_look();
-        win::register()?;
-        let host = win::host()?;
         let (link, rx) = Link::new(host);
         let gfx = Gfx::new()?;
         gfx.shared.set_family(&cfg.look.font);
@@ -328,9 +326,6 @@ impl App {
             a.at(t, now);
         }
         a.arrived();
-        if !a.st.cfg.general.welcomed && !run.hands_off {
-            a.open(What::Welcome(0), None, None);
-        }
         Ok(a)
     }
 
@@ -2024,6 +2019,15 @@ pub fn start(run: Run) -> Result<()> {
         unsafe { CreateDispatcherQueueController(DispatcherQueueOptions { dwSize: size_of::<DispatcherQueueOptions>() as u32, threadType: DQTYPE_THREAD_CURRENT, apartmentType: DQTAT_COM_STA })? };
     // For dragging things onto the bar.
     unsafe { windows::Win32::System::Ole::OleInitialize(None)? };
-    App::new(run)?.main_loop();
+    win::register()?;
+    let host = win::host()?;
+    if !run.trial && !run.hands_off && !win::wait_in_tray(host)? {
+        return Ok(());
+    }
+    if !run.trial {
+        smooth_platform::taskbar::give_back(crate::PATIENCE);
+        crate::guard::start();
+    }
+    App::new(run, host)?.main_loop();
     Ok(())
 }
