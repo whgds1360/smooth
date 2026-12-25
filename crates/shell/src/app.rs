@@ -573,6 +573,10 @@ impl App {
             }
             Tick::Haul => self.haul(),
             Tick::Look => {
+                let look = &self.st.cfg.look;
+                if look.transparent_explorer || look.transparent_console {
+                    self.opacity.sync(&self.st.wins, look.transparent_explorer, look.transparent_console);
+                }
                 self.look_around();
                 self.after(Tick::Look, 2000);
             }
@@ -776,6 +780,7 @@ impl App {
             return;
         }
         if ACTIVATED.contains(&code) {
+            self.check_taskbar(80);
             self.activated();
             for s in &self.screens {
                 // A tray app's own popup must be free to appear over Quick settings.
@@ -906,7 +911,11 @@ impl App {
             Msg::Notes(e) => self.notes(e),
             Msg::Tray(e) => self.tray(e),
             Msg::Windows(wins::Change::List) => self.after(Tick::Windows, 40),
-            Msg::Windows(wins::Change::Foreground) => self.tray_foreground(false),
+            Msg::Windows(wins::Change::Foreground) => {
+                self.check_taskbar(80);
+                self.after(Tick::Windows, 80);
+                self.tray_foreground(false);
+            }
             Msg::Windows(wins::Change::Moved) => self.after(Tick::Look, 60),
             Msg::Windows(wins::Change::Taskbar) => self.check_taskbar(100),
             Msg::Stats(s, top) => {
@@ -1279,10 +1288,10 @@ impl App {
     /// Read the list of windows and match them with apps.
     pub fn windows(&mut self) {
         let list = self.lister.list();
-        self.opacity.sync(&list, self.st.cfg.look.transparent_explorer, self.st.cfg.look.transparent_console);
         if !self.run.trial {
             self.accents.sync(&list, &self.st.cfg.look, self.st.accent, self.st.pal.solid);
         }
+        self.opacity.sync(&list, self.st.cfg.look.transparent_explorer, self.st.cfg.look.transparent_console);
         let st = &mut self.st;
         let apps: Vec<(&str, &str)> = st.apps.iter().map(|a| (a.id.as_str(), a.target.as_str())).collect();
         let mut owner = HashMap::new();
@@ -1301,11 +1310,21 @@ impl App {
         }
         let pairs: Vec<(isize, String)> = list.iter().map(|w| (w.hwnd, owner[&w.hwnd].clone())).collect();
         let pins = st.pins().to_vec();
-        if st.cfg.bar.pins.is_none() && self.pins_were != pins {
-            // The taskbar's pins arrive after the first look at the windows, and again with better ids. An arrangement
-            // of one's own is in the settings.
-            smooth_core::tasks::pins_first(&mut st.order, &pins);
+        if self.pins_were != pins {
+            // Running apps already have slots, sometimes in overflow. Reorder
+            // on a new pin, without interrupting drag and drop on every refresh.
+            if st.cfg.bar.pins.is_none() || pins.iter().any(|id| !self.pins_were.contains(id)) {
+                smooth_core::tasks::pins_first(&mut st.order, &pins);
+            }
+            let mut icons = st.icons.borrow_mut();
+            for id in pins.iter().filter(|id| !self.pins_were.contains(id)) {
+                let key = st.cfg.bar.icons.get(id).unwrap_or(id);
+                if matches!(icons.get(key), Some(None)) {
+                    icons.remove(key);
+                }
+            }
             self.pins_were.clone_from(&pins);
+            self.dirty |= topic::APPS | topic::ICONS;
         }
         let tasks = smooth_core::tasks::arrange(&mut st.order, &pins, &pairs, &st.cfg.bar.hidden_apps);
         for id in owner.values() {
