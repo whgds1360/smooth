@@ -444,12 +444,7 @@ fn apps(f: &mut Flow, st: &State, ctx: Ctx) {
             s.drag = Some(t.id.clone());
             s.pic = s.drag.clone();
             let icon = rect(r.cx() - ICON / 2.0, r.cy() - ICON / 2.0 - 1.0, ICON, ICON);
-            let key = st.cfg.bar.icons.get(&t.id).unwrap_or(&t.id);
-            let bitmap = ui.st.icon(key).or_else(|| {
-                let window = st.wins.iter().find(|w| t.windows.contains(&w.hwnd) && !w.exe.is_empty())?;
-                ui.st.icon(&window.exe)
-            });
-            let draw = match bitmap {
+            let draw = match st.task_icon(&t.id) {
                 Some(b) => Drawn::Icon(b, 1.0),
                 None => Drawn::Letter(name),
             };

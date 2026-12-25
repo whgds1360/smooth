@@ -556,6 +556,38 @@ impl State {
     pub fn pins(&self) -> &[String] {
         self.cfg.bar.pins.as_deref().unwrap_or(&self.taskbar_pins)
     }
+    fn task_exe(&self, id: &str) -> Option<&str> {
+        self.wins.iter().find(|w| !w.exe.is_empty() && self.owner.get(&w.hwnd).is_some_and(|app| app == id))
+            .map(|w| w.exe.as_str()).or_else(|| self.app(id).map(|a| a.target.as_str()).filter(|p| !p.is_empty()))
+    }
+
+    pub fn task_icon(&self, id: &str) -> Option<Rc<Bitmap>> {
+        let key = self.cfg.bar.icons.get(id).map_or(id, String::as_str);
+        self.icon(key).or_else(|| self.task_exe(id).filter(|&exe| exe != key).and_then(|exe| self.icon(exe)))
+    }
+
+    pub fn refresh_pins(&mut self, previous: &mut Vec<String>) -> bool {
+        if self.pins() == previous {
+            return false;
+        }
+        let pins = self.pins().to_vec();
+        // A drag changes the order, too. Only regroup a custom bar when
+        // membership changes, or the other buttons jump under the pointer.
+        if self.cfg.bar.pins.is_none() || pins.len() != previous.len() || pins.iter().any(|id| !previous.contains(id)) {
+            smooth_core::tasks::pins_first(&mut self.order, &pins);
+        }
+        let mut icons = self.icons.borrow_mut();
+        for id in pins.iter().filter(|id| !previous.contains(id)) {
+            let key = self.cfg.bar.icons.get(id).unwrap_or(id);
+            for source in [Some(key.as_str()), self.task_exe(id)].into_iter().flatten() {
+                if matches!(icons.get(source), Some(None)) {
+                    icons.remove(source);
+                }
+            }
+        }
+        *previous = pins;
+        true
+    }
     pub fn pill(&self) -> Pill {
         let now = Instant::now();
         let toast = self.toast.as_ref().map(|t| t.until).filter(|t| *t > now);
@@ -626,6 +658,56 @@ impl State {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_running_pin_moves_out_of_overflow_and_retries_both_icon_sources() {
+        let mut st = State::new(Config::default(), os::util::system_look());
+        let mut old = vec!["a".into()];
+        let exe = r"C:\Program Files\Example\app.exe";
+        st.cfg.bar.pins = Some(vec!["a".into(), "b".into()]);
+        st.order = vec!["a".into(), "extra".into(), "b".into()];
+        st.apps.push(os::apps::App { id: "b".into(), target: exe.into(), ..Default::default() });
+        for id in ["b", exe, "extra"] {
+            st.icons.borrow_mut().insert(id.into(), None);
+        }
+        assert!(st.refresh_pins(&mut old));
+        let windows = [(1, "b".into()), (2, "extra".into()), (3, "b".into())];
+        let tasks = smooth_core::tasks::arrange(&mut st.order, &old, &windows, &[]);
+        assert_eq!(tasks[1], Task { id: "b".into(), pinned: true, windows: vec![1, 3] });
+        let icons = st.icons.borrow();
+        assert!(!icons.contains_key("b"));
+        assert!(!icons.contains_key(exe));
+        assert!(icons.contains_key("extra"));
+    }
+
+    #[test]
+    fn a_running_window_supplies_the_icon_until_the_shortcut_loads() {
+        let mut st = State::new(Config::default(), os::util::system_look());
+        let exe = r"C:\Tools\demo.exe";
+        st.owner.insert(17, "demo".into());
+        st.wins.push(os::wins::Win { hwnd: 17, title: "Demo".into(), aumid: "".into(), exe: exe.into(), pid: 12, minimized: false, monitor: 0 });
+        let fallback = Bitmap::new(1, 1, vec![0, 0, 0, 255]);
+        st.icons.borrow_mut().insert(exe.into(), Some(fallback.clone()));
+        assert!(Rc::ptr_eq(&st.task_icon("demo").unwrap(), &fallback));
+        assert!(st.wanted.borrow().contains("demo"));
+        let icon = Bitmap::new(1, 1, vec![255; 4]);
+        st.icons.borrow_mut().insert("demo".into(), Some(icon.clone()));
+        assert!(Rc::ptr_eq(&st.task_icon("demo").unwrap(), &icon));
+    }
+
+    #[test]
+    fn unpinning_a_running_app_leaves_the_other_pins_together() {
+        let mut st = State::new(Config::default(), os::util::system_look());
+        let mut old = vec!["a".into(), "b".into(), "c".into()];
+        st.order = old.clone();
+        st.cfg.bar.pins = Some(vec!["a".into(), "c".into()]);
+        assert!(st.refresh_pins(&mut old));
+        assert_eq!(st.order, ["a", "c", "b"]);
+        st.order.swap(0, 2);
+        assert!(!st.refresh_pins(&mut old));
+        assert_eq!(st.order, ["b", "c", "a"], "dragging should not snap back on refresh");
+    }
+
     #[test]
     fn a_holiday_lasts_all_day() {
         let mut st = State::new(Config::default(), os::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, language: smooth_core::config::Lang::En });

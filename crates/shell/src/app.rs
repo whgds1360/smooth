@@ -64,6 +64,7 @@ pub enum Tick {
     Hop,
     Switcher,
     Apps,
+    Pins,
     Files,
     Towns,
     Rescan,
@@ -325,6 +326,7 @@ impl App {
         wins::watch(a.link.post(Msg::Windows));
         os::privacy::watch(a.link.post(Msg::InUse));
         os::apps::watch(a.link.post(|()| Msg::AppsChanged));
+        os::apps::watch_pins(a.link.post(|()| Msg::PinsChanged));
         a.refresh_apps();
         a.wallpaper();
         a.power();
@@ -574,7 +576,7 @@ impl App {
             Tick::Haul => self.haul(),
             Tick::Look => {
                 let look = &self.st.cfg.look;
-                if look.transparent_explorer || look.transparent_console {
+                if !self.run.trial && (look.transparent_explorer || look.transparent_console) {
                     self.opacity.sync(&self.st.wins, look.transparent_explorer, look.transparent_console);
                 }
                 self.look_around();
@@ -598,6 +600,7 @@ impl App {
             }
             Tick::Hop => self.hop(),
             Tick::Switcher => self.open_switcher(),
+            Tick::Pins => jobs::pins(&self.link),
             Tick::Apps => {
                 self.apps_at = None;
                 self.refresh_apps();
@@ -721,7 +724,10 @@ impl App {
                 }
                 self.after(Tick::Display, 400);
             }
-            Ev::Display => self.after(Tick::Display, 400),
+            Ev::Display => {
+                self.check_taskbar(100);
+                self.after(Tick::Display, 400);
+            }
             Ev::Resumed => {
                 self.check_taskbar(250);
                 self.after(Tick::Display, 800);
@@ -741,6 +747,8 @@ impl App {
             }
             Ev::Power => self.power(),
             Ev::Explorer => {
+                self.after(Tick::Pins, 300);
+                self.after(Tick::Windows, 80);
                 // A new taskbar knows nothing about the old one, nor about our strips.
                 if self.replacing_taskbar() {
                     taskbar::cover_again();
@@ -941,7 +949,11 @@ impl App {
                 if st.icons.borrow().len() > 500 {
                     st.icons.borrow_mut().retain(|k, _| k.starts_with("tray:"));
                 }
-                st.icons.borrow_mut().insert(k, p.map(|p| Bitmap::new(p.w, p.h, p.bgra)));
+                // A second request made on pin can finish before the first.
+                // A late miss must not replace a picture that already arrived.
+                if p.is_some() || !matches!(st.icons.borrow().get(&k), Some(Some(_))) {
+                    st.icons.borrow_mut().insert(k, p.map(|p| Bitmap::new(p.w, p.h, p.bgra)));
+                }
                 self.dirty |= topic::ICONS;
             }
             Msg::Apps(v) => {
@@ -986,7 +998,11 @@ impl App {
                 self.apps_changed(2000);
                 self.say(&tr("{} is uninstalled").replace("{}", &name), "");
             }
+            Msg::PinsChanged => self.after(Tick::Pins, 150),
             Msg::Pins(v) => {
+                if st.shortcuts == v {
+                    return;
+                }
                 st.taskbar_pins = v.iter().map(|p| p.id.clone()).collect();
                 st.shortcuts = v;
                 self.mend_pins();
@@ -1166,7 +1182,7 @@ impl App {
             let now = self.monitors();
             now.len() == self.screens.len() && now.iter().zip(&self.screens).all(|(a, b)| *a == b.m)
         };
-        if same {
+        if same && self.failed == 0 {
             if self.gfx.recover() {
                 self.restyle();
             }
@@ -1179,8 +1195,9 @@ impl App {
         (self.shown, self.hover, self.pointer, self.focus, self.switch_cursor) = (Shown::default(), None, None, None, None);
         self.grab = crate::input::Grab::None;
         self.gfx.recover();
+        let was_empty = self.screens.is_empty();
         if self.build().is_ok() {
-            if std::mem::take(&mut self.failed) >= GIVE_BACK {
+            if std::mem::take(&mut self.failed) >= GIVE_BACK || was_empty != self.screens.is_empty() {
                 self.take_over();
             } else {
                 self.check_taskbar(150);
@@ -1204,9 +1221,10 @@ impl App {
     }
 
     fn check_taskbar(&mut self, next_ms: u64) {
-        if self.replacing_taskbar() && self.visible {
+        if self.replacing_taskbar() {
             taskbar::cover();
-            self.after(Tick::Cover, next_ms);
+            // The display notification after a resume can be missed.
+            self.after(Tick::Cover, if self.visible { next_ms } else { 2000 });
         }
     }
 
@@ -1290,8 +1308,8 @@ impl App {
         let list = self.lister.list();
         if !self.run.trial {
             self.accents.sync(&list, &self.st.cfg.look, self.st.accent, self.st.pal.solid);
+            self.opacity.sync(&list, self.st.cfg.look.transparent_explorer, self.st.cfg.look.transparent_console);
         }
-        self.opacity.sync(&list, self.st.cfg.look.transparent_explorer, self.st.cfg.look.transparent_console);
         let st = &mut self.st;
         let apps: Vec<(&str, &str)> = st.apps.iter().map(|a| (a.id.as_str(), a.target.as_str())).collect();
         let mut owner = HashMap::new();
@@ -1309,23 +1327,10 @@ impl App {
             owner.insert(w.hwnd, id);
         }
         let pairs: Vec<(isize, String)> = list.iter().map(|w| (w.hwnd, owner[&w.hwnd].clone())).collect();
-        let pins = st.pins().to_vec();
-        if self.pins_were != pins {
-            // Running apps already have slots, sometimes in overflow. Reorder
-            // on a new pin, without interrupting drag and drop on every refresh.
-            if st.cfg.bar.pins.is_none() || pins.iter().any(|id| !self.pins_were.contains(id)) {
-                smooth_core::tasks::pins_first(&mut st.order, &pins);
-            }
-            let mut icons = st.icons.borrow_mut();
-            for id in pins.iter().filter(|id| !self.pins_were.contains(id)) {
-                let key = st.cfg.bar.icons.get(id).unwrap_or(id);
-                if matches!(icons.get(key), Some(None)) {
-                    icons.remove(key);
-                }
-            }
-            self.pins_were.clone_from(&pins);
+        if st.refresh_pins(&mut self.pins_were) {
             self.dirty |= topic::APPS | topic::ICONS;
         }
+        let pins = st.pins().to_vec();
         let tasks = smooth_core::tasks::arrange(&mut st.order, &pins, &pairs, &st.cfg.bar.hidden_apps);
         for id in owner.values() {
             if id.contains(":\\") && !st.apps.iter().any(|a| a.id == *id) && !st.names.contains_key(id) {

@@ -44,6 +44,7 @@ pub enum Msg {
     Apps(Vec<os::apps::App>),
     /// Installed apps changed on this computer.
     AppsChanged,
+    PinsChanged,
     /// What is pinned to the Windows taskbar.
     Pins(Vec<smooth_core::tasks::Shortcut>),
     Name(String, String),
@@ -209,13 +210,25 @@ pub fn stats(link: &Link) -> Sender<Option<bool>> {
     tx
 }
 
+static PINS: AtomicU64 = AtomicU64::new(0);
+
+pub fn pins(link: &Link) {
+    let link = link.clone();
+    let turn = PINS.fetch_add(1, SeqCst) + 1;
+    thread("pins", move || {
+        let pins = os::apps::taskbar_pins();
+        if PINS.load(SeqCst) == turn {
+            link.send(Msg::Pins(pins));
+        }
+    });
+}
+
 static APPS: AtomicU64 = AtomicU64::new(0);
 pub fn apps(link: &Link) {
+    pins(link);
     let link = link.clone();
     let turn = APPS.fetch_add(1, SeqCst) + 1;
     thread("apps", move || {
-        // Quick to read, so the bar does not wait for the list of apps to have its pins.
-        link.send(Msg::Pins(os::apps::taskbar_pins()));
         let mut v = os::apps::installed();
         for g in os::apps::steam() {
             // Steam puts shortcuts of its own into the Start menu.
