@@ -12,6 +12,35 @@ const W: f32 = 384.0;
 const PAD: f32 = 16.0;
 const TRAY_COLS: usize = 8;
 
+fn tray_width(count: usize, scale: f32) -> f32 {
+    // Leave enough room for the empty-state message.
+    let cols = if count == 0 { 4 } else { count.min(TRAY_COLS) };
+    let cell = (W - 2.0 * PAD) / TRAY_COLS as f32;
+    2.0 * PAD + cols as f32 * cell * scale
+}
+
+fn tray_row(area: Rect, count: usize, cols: usize) -> Rect {
+    area.center(area.w * count as f32 / cols as f32, area.h)
+}
+
+#[test]
+fn tray_fits_visible_icons_and_centers_the_last_row() {
+    for scale in [0.85, 1.0, 1.25] {
+        for count in 1..=17 {
+            let width = tray_width(count, scale);
+            let area = rect(PAD, PAD, width - 2.0 * PAD, 42.0 * scale);
+            let cols = count.min(TRAY_COLS);
+            let last = (count - 1) % cols + 1;
+            let row = tray_row(area, last, cols);
+            assert!((row.cx() - width / 2.0).abs() < 0.01);
+            assert!((row.w / last as f32 - 44.0 * scale).abs() < 0.01);
+        }
+    }
+    assert_eq!(tray_width(5, 1.0), 252.0);
+    assert_eq!(tray_width(8, 1.0), W);
+    assert!(tray_width(0, 1.0) > tray_width(1, 1.0));
+}
+
 fn tray(st: &State) -> Vec<TrayItem> {
     let icons = st.tray.iter().enumerate().filter(|(_, i)| !i.hidden && !i.of_windows() && i.image.is_some()).map(|(i, _)| TrayItem::Icon(i));
     st.cfg.general.mini_bin.then_some(TrayItem::RecycleBin).into_iter().chain(icons).collect()
@@ -65,7 +94,11 @@ fn hidden_tiles_release_whole_rows_and_keep_the_editor_available() {
 pub fn size(st: &State, ctx: Ctx, q: Quick) -> (f32, f32) {
     let scale = st.cfg.bar.tray_size.factor();
     let h = match q {
-        Quick::Tray => return ((W - PAD * 2.0) * scale + PAD * 2.0, (PAD * 2.0 + tray(st).len().div_ceil(TRAY_COLS).max(1) as f32 * 42.0 * scale).min(ctx.h - 100.0)),
+        Quick::Tray => {
+            let count = tray(st).len();
+            let rows = count.div_ceil(TRAY_COLS).max(1);
+            return (tray_width(count, scale), (PAD * 2.0 + rows as f32 * 42.0 * scale).min(ctx.h - 100.0));
+        }
         Quick::Main => {
             let sliders = 1.0 + brightness(st, ctx).is_some() as u8 as f32;
             let n = if st.cfg.bar.order.contains(&Island::Tray) { 0.0 } else { tray(st).len().div_ceil(TRAY_COLS) as f32 };
@@ -161,13 +194,19 @@ pub fn mode_name(m: Mode) -> &'static str {
     }
 }
 
-fn tray_icons(ui: &mut Ui, a: &mut Rect) {
+fn tray_icons(ui: &mut Ui, a: &mut Rect, standalone: bool) {
     let st = ui.st;
     let scale = st.cfg.bar.tray_size.factor();
     let icons = tray(st);
     if !icons.is_empty() {
         for row in icons.chunks(TRAY_COLS) {
-            for (&item, r) in row.iter().zip(a.cut_top(42.0 * scale).columns(TRAY_COLS, 0.0)) {
+            let area = a.cut_top(42.0 * scale);
+            let cells = if standalone {
+                tray_row(area, row.len(), icons.len().min(TRAY_COLS)).columns(row.len(), 0.0)
+            } else {
+                area.columns(TRAY_COLS, 0.0)
+            };
+            for (&item, r) in row.iter().zip(cells) {
                 let q = r.inset(2.0, 2.0);
                 let TrayItem::Icon(i) = item else {
                     let tip = format!("{} · {}", tr("Recycle Bin"), tr("Right-click to open, double-click to empty"));
@@ -280,7 +319,7 @@ fn main(ui: &mut Ui, mut a: Rect) {
     }
     a.cut_top(4.0);
     if !st.cfg.bar.order.contains(&Island::Tray) {
-        tray_icons(ui, &mut a);
+        tray_icons(ui, &mut a, false);
     }
     let mut foot = a.cut_top(36.0);
     let edit = tr("Edit quick tiles");
@@ -389,7 +428,7 @@ pub fn body(ui: &mut Ui, q: Quick) {
     let (st, c) = (ui.st, ui.c);
     let mut a = ui.p.area();
     match q {
-        Quick::Tray => tray_icons(ui, &mut a),
+        Quick::Tray => tray_icons(ui, &mut a, true),
         Quick::EditTiles => {
             for &tile in QuickTile::ALL {
                 let (glyph, label) = tile_info(tile);
