@@ -47,11 +47,13 @@ pub fn explorer_bars() -> Vec<HWND> {
 fn data(h: HWND) -> APPBARDATA {
     APPBARDATA { cbSize: size_of::<APPBARDATA>() as u32, hWnd: h, ..Default::default() }
 }
-fn set_state(state: u32) {
+fn set_state(state: u32) -> bool {
     if let Some(h) = explorer_bars().first() {
         let mut d = data(*h);
         d.lParam = LPARAM(state as isize);
-        unsafe { SHAppBarMessage(ABM_SETSTATE, &mut d) };
+        unsafe { SHAppBarMessage(ABM_SETSTATE, &mut d) != 0 }
+    } else {
+        false
     }
 }
 
@@ -96,15 +98,15 @@ fn current_state() -> u32 {
     unsafe { SHAppBarMessage(ABM_GETSTATE, &mut data(HWND::default())) as u32 }
 }
 
-// Auto-hide gives Explorer a hot edge across the entire monitor, including
-// the gaps beside Smooth. Remove that trigger while preserving other flags.
-fn replacement_state(state: u32) -> u32 {
-    state & !ABS_AUTOHIDE
+// Hiding Shell_TrayWnd alone leaves its full height in rcWork. In overlay
+// mode let Explorer release the edge, with the window already masked.
+fn replacement_state(state: u32, reserve: bool) -> u32 {
+    if reserve { state & !ABS_AUTOHIDE } else { state | ABS_AUTOHIDE }
 }
 
-fn suppress(state: u32) {
+fn suppress(state: u32, reserve: bool) {
     mask_bars();
-    let target = replacement_state(state);
+    let target = replacement_state(state, reserve);
     if target != state {
         set_state(target);
     }
@@ -112,14 +114,14 @@ fn suppress(state: u32) {
     cover();
 }
 
-pub fn hide() {
-    ask(|| {
+pub fn hide(reserve: bool) {
+    ask(move || {
         let state = current_state();
         if !hidden() && smooth_core::store::write_atomic(&note(), state.to_string().as_bytes()).is_err() {
             return;
         }
         RETURNED.store(false, SeqCst);
-        suppress(state);
+        suppress(state, reserve);
     });
 }
 /// Explorer can slide an already visible auto-hide window back on screen.
@@ -230,11 +232,11 @@ pub fn cover() {
     }
 }
 /// After Explorer restarted: its new taskbar knows nothing of the old one.
-pub fn cover_again() {
+pub fn cover_again(reserve: bool) {
     cover();
-    ask(|| {
+    ask(move || {
         if !RETURNED.load(SeqCst) && hidden() {
-            suppress(current_state());
+            suppress(current_state(), reserve);
         }
     });
 }
@@ -267,7 +269,9 @@ pub fn restore() {
         }
     };
     show();
-    set_state(t.trim().parse().unwrap_or(ABS_ALWAYSONTOP));
+    // A busy Explorer can reject a second change. Leave the recovery note
+    // for the guard if the original mode could not be restored.
+    restored &= set_state(t.trim().parse().unwrap_or(ABS_ALWAYSONTOP));
     // Not before Explorer has answered. If it never does, there still is something for the guard to go by.
     if restored {
         let _ = std::fs::remove_file(note());
@@ -407,12 +411,15 @@ mod tests {
     }
 
     #[test]
-    fn replacing_the_taskbar_never_arms_the_windows_hot_edge() {
-        for state in [0, ABS_AUTOHIDE, ABS_ALWAYSONTOP, ABS_AUTOHIDE | ABS_ALWAYSONTOP] {
-            let disabled = replacement_state(state);
-            assert_eq!(disabled & ABS_AUTOHIDE, 0);
-            assert_eq!(disabled & ABS_ALWAYSONTOP, state & ABS_ALWAYSONTOP);
-            assert_eq!(replacement_state(disabled), disabled);
+    fn overlay_releases_explorers_strip_without_losing_other_flags() {
+        for initial in [0, ABS_AUTOHIDE, ABS_ALWAYSONTOP, ABS_AUTOHIDE | ABS_ALWAYSONTOP] {
+            let mut state = initial;
+            for reserve in [false, false, true, true, false] {
+                state = replacement_state(state, reserve);
+                assert_eq!(state & ABS_AUTOHIDE != 0, !reserve);
+                assert_eq!(state & !ABS_AUTOHIDE, initial & !ABS_AUTOHIDE);
+                assert_eq!(replacement_state(state, reserve), state);
+            }
         }
     }
 

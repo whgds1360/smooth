@@ -304,6 +304,11 @@ impl Default for Look {
     }
 }
 impl Bar {
+    /// A bar that can slide away always floats over the work area.
+    pub fn reserves_space(&self) -> bool {
+        self.hide == Hide::Never && self.reserve_space
+    }
+
     /// Keep a hidden pill in its slot when two visible neighbours trade places.
     pub fn neighbour(&self, island: Island, earlier: bool) -> Option<Island> {
         let at = self.order.iter().position(|i| *i == island)?;
@@ -465,6 +470,17 @@ impl Config {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn hidden_bars_ignore_the_saved_space_preference() {
+        for reserve_space in [true, false] {
+            let mut bar = Bar { reserve_space, ..Bar::default() };
+            for hide in [Hide::Never, Hide::Covered, Hide::Always, Hide::Never] {
+                bar.hide = hide;
+                assert_eq!(bar.reserves_space(), reserve_space && hide == Hide::Never);
+            }
+        }
+    }
+
     #[test]
     fn order_skips_hidden_islands_and_other_groups() {
         use Island::*;
