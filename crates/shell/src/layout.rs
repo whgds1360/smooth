@@ -158,6 +158,23 @@ mod tests {
         Gfx::fonts().unwrap()
     }
     #[test]
+    fn start_wraps_and_stays_clear_of_both_edges() {
+        let (ctx, mut st) = screen(1366.0, 768.0);
+        st.cfg.bar.start_pins = Some(vec!["app".into(); 6]);
+        let fit = |w| crate::views::start::fit(&st, ctx, w);
+        assert!(fit(304.0).1 > fit(640.0).1);
+        for w in [52.0, 94.0, 136.0, 304.0, 640.0, 850.0] {
+            let size = fit(w);
+            assert!(size.0 <= w && size.1 <= ctx.h - 90.0);
+            for y in [MARGIN, ctx.h - MARGIN - bar::H] {
+                let island = rect(0.0, y, w, bar::H);
+                let menu = above(&st, ctx, island, size, 10.0);
+                assert!(menu.bottom() <= island.y || menu.y >= island.bottom());
+            }
+        }
+    }
+
+    #[test]
     fn neighbours_make_room_for_an_open_panel() {
         let sh = shared();
         for (w, h) in [(1920.0, 1080.0), (2560.0, 1440.0), (1366.0, 768.0), (1080.0, 1920.0)] {

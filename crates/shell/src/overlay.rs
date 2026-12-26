@@ -417,7 +417,19 @@ impl Overlay {
                 w if in_the_middle(w) => layout::middle(cx.ctx, s),
                 What::Start => {
                     let mut anchor = places.iter().find(|(i, _)| *i == Island::Apps).map_or(p.from, |(_, r)| *r);
-                    anchor.x = st.cfg.bar.start_align.menu_x(anchor.x, anchor.w, s.0);
+                    let s = views::start::fit(st, cx.ctx, anchor.w);
+                    let bar = &st.cfg.bar;
+                    anchor.x = if bar.center_start {
+                        let inset = 5.0 + views::bar::SLOT / 2.0;
+                        let center = match bar.start_align {
+                            smooth_core::config::StartAlign::Left => anchor.x + inset,
+                            smooth_core::config::StartAlign::Center => anchor.cx(),
+                            smooth_core::config::StartAlign::Right => anchor.right() - inset,
+                        };
+                        center - s.0 / 2.0
+                    } else {
+                        bar.start_align.menu_x(anchor.x, anchor.w, s.0)
+                    };
                     anchor.w = s.0;
                     layout::above(st, cx.ctx, anchor, s, 10.0)
                 }

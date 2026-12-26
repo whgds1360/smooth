@@ -32,53 +32,93 @@ fn searching(st: &State) -> bool {
     !st.draft(Field::Search).trim().is_empty()
 }
 
+fn columns(w: f32) -> usize {
+    ((w / 82.0) as usize).clamp(1, COLS)
+}
+
+fn recent_columns(w: f32) -> usize {
+    if w >= 420.0 { 2 } else { 1 }
+}
+
+fn padding(w: f32) -> f32 {
+    if w < 200.0 { 6.0 } else { PAD }
+}
+
+fn footer(w: f32) -> f32 {
+    if w < 80.0 { 160.0 } else if w < 160.0 { 80.0 } else { 40.0 }
+}
+
+fn list_height(st: &State, w: f32) -> f32 {
+    let rows = |n: usize| n.div_ceil(columns(w)) as f32 * TILE;
+    let pins = 30.0 + rows(pinned(st).len().max(1));
+    let files = if recent(st) > 0 { 34.0 + recent(st).div_ceil(recent_columns(w)) as f32 * 48.0 } else { 0.0 };
+    let apps = if listed(st).is_empty() { 0.0 } else { 34.0 + rows(listed(st).len()) };
+    pins + files + apps
+}
+
+fn result_height(st: &State, w: f32) -> f32 {
+    let rows = st.results.len().min(ROWS) as f32 * ROW;
+    let card = st.results.iter().take(ROWS).map(|h| CARD + h.more.len() as f32 * LINE).fold(CARD + 3.0 * LINE, f32::max);
+    if w < 560.0 { rows + 12.0 + card } else { rows.max(card) }
+}
+
 pub fn size(st: &State, ctx: Ctx) -> (f32, f32) {
-    if searching(st) {
-        let list = (st.results.len().min(ROWS) as f32 * ROW).max(CARD + 3.0 * LINE);
-        // Enough for any of them, so that it stays as it is while going through the list.
-        let list = st.results.iter().take(ROWS).map(|h| CARD + h.more.len() as f32 * LINE).fold(list, f32::max);
-        return (800.0f32.min(ctx.w - 24.0), PAD + 48.0 + 12.0 + list + 12.0 + 20.0 + PAD);
-    }
-    let pins = pinned(st).len().div_ceil(COLS).clamp(1, 3) as f32;
-    let recent = if st.cfg.search.recent { st.recent.len().min(6).div_ceil(2) as f32 } else { 0.0 };
-    // Pins, recent files and the beginning of all apps, so that it is clear there is more below.
-    let apps = if listed(st).is_empty() { 0.0 } else { 34.0 + 2.4 * TILE };
-    let list = 30.0 + pins * TILE + if recent > 0.0 { 34.0 + recent * 48.0 } else { 0.0 } + apps;
-    (640.0, (PAD + 48.0 + 12.0 + list + 10.0 + 40.0 + PAD).min(ctx.h - 24.0))
+    fit(st, ctx, ctx.w)
+}
+
+pub fn fit(st: &State, ctx: Ctx, island: f32) -> (f32, f32) {
+    let width = island.min(ctx.w - 24.0).min(if searching(st) { 800.0 } else { 640.0 });
+    let w = width - 2.0 * padding(width);
+    let content = if searching(st) {
+        result_height(st, w) + if w >= 560.0 { 32.0 } else { 0.0 }
+    } else {
+        list_height(st, w) + 10.0 + footer(w)
+    };
+    (width, (2.0 * PAD + 60.0 + content).min(760.0).min(ctx.h - 90.0))
 }
 
 pub fn draw(ui: &mut Ui) {
     let (st, c) = (ui.st, ui.c);
-    let mut a = ui.p.area().inset(PAD, PAD);
+    let area = ui.p.area();
+    let mut a = area.inset(padding(area.w), PAD);
     let top = a.cut_top(48.0);
-    ui.field(top, Field::Search, tr("Search apps, files and the web"), Some(g::SEARCH), 15.0);
+    ui.field(top, Field::Search, if top.w < 360.0 { tr("Search") } else { tr("Search apps, files and the web") }, (top.w >= 130.0).then_some(g::SEARCH), 15.0);
     a.cut_top(12.0);
     if searching(st) {
-        return results(ui, a);
+        if a.w >= 560.0 {
+            let mut foot = a.cut_bottom(20.0);
+            hints(ui, &mut foot);
+            a.cut_bottom(12.0);
+        }
+        ui.out.body = Some((a, result_height(st, a.w)));
+        return;
     }
-    let mut foot = a.cut_bottom(40.0);
+    let mut foot = a.cut_bottom(footer(a.w));
     a.cut_bottom(10.0);
-    let list = 30.0
-        + pinned(st).len().div_ceil(COLS).max(1) as f32 * TILE
-        + if recent(st) > 0 { 34.0 + recent(st).div_ceil(2) as f32 * 48.0 } else { 0.0 }
-        + if listed(st).is_empty() { 0.0 } else { 34.0 + listed(st).len().div_ceil(COLS) as f32 * TILE };
-    ui.out.body = Some((a, list));
+    ui.out.body = Some((a, list_height(st, a.w)));
 
-    let me = foot.cut_left(260.0);
+    let cols = ((foot.w / 40.0) as usize).clamp(1, 4);
+    let cols = if cols == 3 { 2 } else { cols };
+    let me = if cols == 4 { foot.cut_left((foot.w - 120.0).min(260.0)) } else { rect(foot.x, foot.y, 40.0, 40.0) };
     let pic = rect(me.x, me.cy() - 15.0, 30.0, 30.0);
     ui.p.fill(pic, 15.0, c.accent);
     let name = if st.user.is_empty() { &st.cfg.general.name } else { &st.user };
     let initial: String = name.chars().next().unwrap_or('S').to_uppercase().collect();
     ui.center(&initial, pic, 13.5, 600, c.on_accent);
-    ui.text(name, rect(pic.right() + 10.0, me.y, me.w - 40.0, me.h), 13.0, 600, c.text);
+    if me.w > 60.0 {
+        ui.text(name, rect(pic.right() + 10.0, me.y, me.w - 40.0, me.h), 13.0, 600, c.text);
+    }
     ui.spot(me.inset(-4.0, 1.0), tr("Account settings"), 16.0, Act::Url("ms-settings:yourinfo".into()));
-    for (gl, l, act) in [
+    for (i, (gl, l, act)) in [
         // Behind a menu, so that no single click turns the computer off.
         (g::POWER, tr("Power"), Act::Open(What::Menu(Menu::Power))),
         (g::LOCK, tr("Lock"), Act::Session(Session::Lock)),
         (g::SETTINGS, tr("Windows settings"), Act::Url("ms-settings:".into())),
-    ] {
-        let b = foot.cut_right(40.0);
+    ].into_iter().enumerate() {
+        let b = if cols == 4 { foot.cut_right(40.0) } else {
+            let index = 3 - i;
+            rect(foot.x + (index % cols) as f32 * (foot.w - 40.0), foot.y + (index / cols) as f32 * 40.0, 40.0, 40.0)
+        };
         ui.icon_button(b.center(36.0, 36.0), gl, l, act).tip = Some(l.into());
     }
 }
@@ -102,20 +142,25 @@ fn tile(ui: &mut Ui, r: Rect, id: &str) {
 pub fn body(ui: &mut Ui) {
     let (st, c) = (ui.st, ui.c);
     let mut a = ui.p.area();
+    if searching(st) {
+        return results(ui, a);
+    }
+    let cols = columns(a.w);
+    let files = recent_columns(a.w);
     ui.text(tr("Pinned"), a.cut_top(30.0).inset(6.0, 0.0), 13.0, 600, c.dim);
     let pins = pinned(st);
     if pins.is_empty() {
         ui.text(tr("Right-click an app to pin it here"), a.cut_top(TILE).inset(6.0, 0.0), 13.0, 400, c.faint);
     }
-    for row in pins.chunks(COLS) {
-        for (id, r) in row.iter().zip(a.cut_top(TILE).columns(COLS, 0.0)) {
+    for row in pins.chunks(cols) {
+        for (id, r) in row.iter().zip(a.cut_top(TILE).columns(cols, 0.0)) {
             tile(ui, r, id);
         }
     }
     if recent(st) > 0 {
         ui.text(tr("Recent"), a.cut_top(34.0).inset(6.0, 0.0), 13.0, 600, c.dim);
-        for row in st.recent[..recent(st)].chunks(2) {
-            for ((name, path), mut r) in row.iter().zip(a.cut_top(48.0).columns(2, 6.0)) {
+        for row in st.recent[..recent(st)].chunks(files) {
+            for ((name, path), mut r) in row.iter().zip(a.cut_top(48.0).columns(files, 6.0)) {
                 r = r.inset(2.0, 2.0);
                 ui.spot(r, name, 12.0, Act::Url(path.clone())).alt = Act::Open(What::Menu(Menu::File(path.clone())));
                 r.cut_left(8.0);
@@ -129,18 +174,18 @@ pub fn body(ui: &mut Ui) {
     if !listed(st).is_empty() {
         ui.text(tr("All apps"), a.cut_top(34.0).inset(6.0, 0.0), 13.0, 600, c.dim);
     }
-    for row in listed(st).chunks(COLS) {
-        for (app, r) in row.iter().zip(a.cut_top(TILE).columns(COLS, 0.0)) {
+    for row in listed(st).chunks(cols) {
+        for (app, r) in row.iter().zip(a.cut_top(TILE).columns(cols, 0.0)) {
             tile(ui, r, &app.id);
         }
     }
 }
 
-fn results(ui: &mut Ui, mut a: Rect) {
-    let (st, c) = (ui.st, ui.c);
-    let mut foot = a.cut_bottom(20.0);
+fn hints(ui: &mut Ui, foot: &mut Rect) {
+    let c = ui.c;
     for (key, what) in [("Enter", tr("Open")), ("Ctrl + Enter", tr("As administrator")), ("↑ ↓", tr("Choose")), ("Esc", tr("Close"))] {
         let w = ui.p.measure(key, 11.0, 600) + 12.0;
+        if foot.w < w + ui.p.measure(what, 11.5, 400) + 25.0 { break; }
         let k = foot.cut_left(w);
         ui.p.fill(k, 6.0, c.track);
         ui.center(key, k, 11.0, 600, c.dim);
@@ -148,9 +193,19 @@ fn results(ui: &mut Ui, mut a: Rect) {
         let w = ui.p.measure(what, 11.5, 400) + 18.0;
         ui.text(what, foot.cut_left(w), 11.5, 400, c.faint);
     }
-    a.cut_bottom(12.0);
-    let mut side = a.cut_right(a.w * 0.4);
-    a.cut_right(14.0);
+}
+
+fn results(ui: &mut Ui, mut a: Rect) {
+    let (st, c) = (ui.st, ui.c);
+    let mut side = if a.w < 560.0 {
+        let mut rest = a;
+        rest.cut_top(st.results.len().min(ROWS) as f32 * ROW + 12.0);
+        rest
+    } else {
+        let side = a.cut_right(a.w * 0.4);
+        a.cut_right(14.0);
+        side
+    };
     if st.results.is_empty() {
         ui.empty(a, g::SEARCH, tr("Nothing found"), st.draft(Field::Search));
         return;
@@ -171,9 +226,11 @@ fn results(ui: &mut Ui, mut a: Rect) {
         let mut r = q.inset(10.0, 0.0);
         ui.picture(&h.icon, r.cut_left(30.0).center(28.0, 28.0));
         r.cut_left(12.0);
-        let w = ui.p.measure(h.kind, 11.5, 400) + 4.0;
-        ui.right(h.kind, r.cut_right(w), 11.5, 400, c.faint);
-        r.cut_right(8.0);
+        if r.w > 210.0 {
+            let w = ui.p.measure(h.kind, 11.5, 400) + 4.0;
+            ui.right(h.kind, r.cut_right(w), 11.5, 400, c.faint);
+            r.cut_right(8.0);
+        }
         if h.sub.is_empty() {
             ui.text(&h.title, r, 13.5, 600, c.text);
         } else {
@@ -182,6 +239,7 @@ fn results(ui: &mut Ui, mut a: Rect) {
         }
     }
     let Some(h) = st.results.get(st.selected) else { return };
+    if side.w < 100.0 { return; }
     ui.card(side);
     side = side.inset(14.0, 16.0);
     let file = matches!(h.icon, IconRef::File(_));

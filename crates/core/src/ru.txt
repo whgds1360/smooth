@@ -515,6 +515,7 @@ Accent CMD and Windows Terminal = Акцент в CMD и Windows Terminal
 Window frame and drive bars in This PC (experimental) = Рамка и шкалы дисков в «Этот компьютер» (эксперимент)
 Window frame and CMD text after restarting the terminal = Рамка и текст CMD после перезапуска терминала
 
+Center Start on the Windows icon = Центрировать меню «Пуск» относительно значка Windows
 Window transparency = Прозрачность окна
 Applies to text and icons too = Включая текст и значки
 Acrylic in File Explorer = Акрил в Проводнике

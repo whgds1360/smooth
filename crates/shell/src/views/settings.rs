@@ -446,6 +446,7 @@ fn rows(l: &mut List, p: Page) {
                 "",
                 picks!(cfg.bar.start_align, bar.start_align; tr("Left") => StartAlign::Left, tr("Center") => StartAlign::Center, tr("Right") => StartAlign::Right),
             );
+            l.toggle(tr("Center Start on the Windows icon"), "", cfg.bar.center_start, |c| c.bar.center_start ^= true);
             l.section(tr("Search"));
             l.pick(
                 tr("Search the web with"),
