@@ -47,6 +47,7 @@ pub enum Tick {
     Look,
     Cover,
     WorkArea,
+    GlassPosition,
     Tip,
     /// The pointer left a preview.
     Unhover,
@@ -575,10 +576,16 @@ impl App {
                 }
             }
             Tick::Haul => self.haul(),
+            Tick::GlassPosition => {
+                if self.opacity.follow() {
+                    self.after(Tick::GlassPosition, 32);
+                }
+            }
             Tick::Look => {
                 let look = &self.st.cfg.look;
                 if !self.run.trial && (look.transparent_explorer || look.transparent_console) {
-                    self.opacity.sync(&self.st.wins, look);
+                    self.opacity.sync(&self.st.wins, look, &self.gfx.compositor, self.st.look.transparency);
+                    if self.opacity.active() { self.after(Tick::GlassPosition, 32); }
                 }
                 self.look_around();
                 self.after(Tick::Look, 2000);
@@ -1322,7 +1329,8 @@ impl App {
         let list = self.lister.list();
         if !self.run.trial {
             self.accents.sync(&list, &self.st.cfg.look, self.st.accent);
-            self.opacity.sync(&list, &self.st.cfg.look);
+            self.opacity.sync(&list, &self.st.cfg.look, &self.gfx.compositor, self.st.look.transparency);
+            if self.opacity.active() { self.after(Tick::GlassPosition, 32); }
         }
         let st = &mut self.st;
         let apps: Vec<(&str, &str)> = st.apps.iter().map(|a| (a.id.as_str(), a.target.as_str())).collect();
@@ -1971,7 +1979,6 @@ impl App {
         let now = self.st.cfg.clone();
         if was.look.transparent_explorer != now.look.transparent_explorer
             || was.look.transparent_console != now.look.transparent_console
-            || was.look.explorer_mica != now.look.explorer_mica
             || was.look.explorer_transparency != now.look.explorer_transparency
         {
             self.windows();

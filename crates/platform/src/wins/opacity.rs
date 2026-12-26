@@ -98,68 +98,110 @@ impl Original {
     }
 }
 
+use windows::Win32::System::WinRT::Composition::ICompositorDesktopInterop;
+use windows::UI::Composition::{Compositor, Desktop::DesktopWindowTarget};
+
 #[derive(Default)]
-pub struct Opacity {
-    layers: HashMap<isize, Original>,
-    frames: HashMap<isize, Backdrop>,
+pub struct Opacity(HashMap<isize, (Original, Glass)>);
+
+// A host backdrop samples what is below its own window. Keep that window
+// directly below the application, never above its text or in the task list.
+struct Glass {
+    window: HWND,
+    target: Option<DesktopWindowTarget>,
 }
 
-const MICA: u32 = DWMSBT_MAINWINDOW.0 as u32;
-
-struct Backdrop {
-    pid: u32,
-    before: u32,
+impl Drop for Glass {
+    fn drop(&mut self) {
+        self.target.take();
+        unsafe { let _ = DestroyWindow(self.window); }
+    }
 }
 
-impl Backdrop {
-    fn apply(h: HWND) -> Option<Self> {
-        // Skip unsupported versions and never overwrite an unreadable setting.
-        let before = accent::get(h, DWMWA_SYSTEMBACKDROP_TYPE)?;
-        let pid = pid(h);
-        (before != MICA && accent::set(h, DWMWA_SYSTEMBACKDROP_TYPE, MICA)).then_some(Self { pid, before })
+unsafe extern "system" fn glass_proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT {
+    unsafe { DefWindowProcW(h, m, w, l) }
+}
+
+impl Glass {
+    fn new(c: &Compositor) -> Result<Self> {
+        unsafe {
+            let hi = windows::Win32::System::LibraryLoader::GetModuleHandleW(None)?;
+            let name = w!("Smooth.Glass");
+            let wc = WNDCLASSW { lpfnWndProc: Some(glass_proc), hInstance: hi.into(), lpszClassName: name, ..Default::default() };
+            RegisterClassW(&wc);
+            let flags = WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_TRANSPARENT | WS_EX_NOREDIRECTIONBITMAP | WS_EX_LAYERED;
+            let h = CreateWindowExW(flags, name, None, WS_POPUP, 0, 0, 1, 1, None, None, Some(hi.into()), None)?;
+            let mut glass = Self { window: h, target: None };
+            SetLayeredWindowAttributes(h, COLORREF(0), 255, LWA_ALPHA)?;
+            let on = BOOL(1);
+            DwmSetWindowAttribute(h, DWMWA_USE_HOSTBACKDROPBRUSH, &on as *const _ as _, 4)?;
+            let target = c.cast::<ICompositorDesktopInterop>()?.CreateDesktopWindowTarget(h, false)?;
+            let sprite = c.CreateSpriteVisual()?;
+            sprite.SetBrush(&c.CreateHostBackdropBrush()?)?;
+            sprite.SetRelativeSizeAdjustment(windows_numerics::Vector2 { X: 1.0, Y: 1.0 })?;
+            target.SetRoot(&sprite)?;
+            glass.target = Some(target);
+            Ok(glass)
+        }
     }
 
-    fn restore(&self, h: HWND) {
-        if self.pid == pid(h) && accent::get(h, DWMWA_SYSTEMBACKDROP_TYPE) == Some(MICA) {
-            accent::set(h, DWMWA_SYSTEMBACKDROP_TYPE, self.before);
+    fn place(&self, h: HWND) -> bool {
+        unsafe {
+            if !IsWindowVisible(h).as_bool() || IsIconic(h).as_bool() || cloaked(h)
+                || GetWindowLongW(h, GWL_EXSTYLE) & WS_EX_TOPMOST.0 as i32 != 0 {
+                return false;
+            }
+            let mut r = RECT::default();
+            if DwmGetWindowAttribute(h, DWMWA_EXTENDED_FRAME_BOUNDS, &mut r as *mut _ as _, size_of::<RECT>() as u32).is_err()
+                || r.right <= r.left || r.bottom <= r.top {
+                return false;
+            }
+            let mut old = RECT::default();
+            if GetWindow(h, GW_HWNDNEXT).ok() == Some(self.window) && GetWindowRect(self.window, &mut old).is_ok() && old == r && IsWindowVisible(self.window).as_bool() {
+                return true;
+            }
+            SetWindowPos(self.window, Some(h), r.left, r.top, r.right - r.left, r.bottom - r.top,
+                SWP_NOACTIVATE | SWP_NOOWNERZORDER | SWP_SHOWWINDOW).is_ok()
         }
     }
 }
 
 fn explorer_alpha(percent: u8) -> u8 {
     match percent {
-        0 => 255,
         25 => 191,
-        15 => ALPHA,
-        _ => 232,
+        9 => 232,
+        _ => ALPHA,
     }
 }
 
 impl Opacity {
-    pub fn sync(&mut self, list: &[Win], look: &smooth_core::config::Look) {
-        let explorer = look.transparent_explorer;
-        let console = look.transparent_console;
-        let mica = explorer && look.explorer_mica;
-        let target = explorer_alpha(look.explorer_transparency);
-        self.frames.retain(|&id, frame| {
+    pub fn active(&self) -> bool {
+        !self.0.is_empty()
+    }
+
+    pub fn follow(&mut self) -> bool {
+        self.0.retain(|&id, (old, glass)| {
             let h = hwnd(id);
-            if !mica || pid(h) != frame.pid || !wanted(&class(h), true, false) {
-                frame.restore(h);
-                return false;
-            }
-            if accent::get(h, DWMWA_SYSTEMBACKDROP_TYPE) == Some(frame.before) {
-                accent::set(h, DWMWA_SYSTEMBACKDROP_TYPE, MICA);
-            }
-            true
+            if pid(h) != old.pid { return false; }
+            if glass.place(h) { return true; }
+            old.restore(h);
+            false
         });
-        self.layers.retain(|&id, old| {
+        self.active()
+    }
+
+    pub fn sync(&mut self, list: &[Win], look: &smooth_core::config::Look, c: &Compositor, enabled: bool) {
+        let explorer = enabled && look.transparent_explorer;
+        let console = enabled && look.transparent_console;
+        let target = explorer_alpha(look.explorer_transparency);
+        self.0.retain(|&id, (old, glass)| {
             let h = hwnd(id);
             if pid(h) != old.pid {
                 return false;
             }
             let name = class(h);
             let alpha = if wanted(&name, true, false) { target } else { ALPHA };
-            if wanted(&name, explorer, console) && old.target == alpha {
+            if wanted(&name, explorer, console) && old.target == alpha && glass.place(h) {
                 old.refresh(h);
                 return true;
             }
@@ -177,16 +219,7 @@ impl Opacity {
                 while let Ok(h) = unsafe { FindWindowExW(None, after, name, None) } {
                     after = Some(h);
                     if unsafe { IsWindowVisible(h).as_bool() } {
-                        if target != 255 {
-                            self.track(h, target);
-                        }
-                        if mica {
-                            if let std::collections::hash_map::Entry::Vacant(slot) = self.frames.entry(id(h)) {
-                                if let Some(frame) = Backdrop::apply(h) {
-                                    slot.insert(frame);
-                                }
-                            }
-                        }
+                        self.track(h, target, c);
                     }
                 }
             }
@@ -195,16 +228,22 @@ impl Opacity {
             for w in list {
                 let h = hwnd(w.hwnd);
                 if wanted(&class(h), false, true) {
-                    self.track(h, ALPHA);
+                    self.track(h, ALPHA, c);
                 }
             }
         }
     }
 
-    fn track(&mut self, h: HWND, target: u8) {
-        if let std::collections::hash_map::Entry::Vacant(slot) = self.layers.entry(id(h)) {
+    fn track(&mut self, h: HWND, target: u8, c: &Compositor) {
+        if let std::collections::hash_map::Entry::Vacant(slot) = self.0.entry(id(h)) {
+            if unsafe { IsIconic(h).as_bool() } || cloaked(h) { return; }
+            let Ok(glass) = Glass::new(c) else { return };
             if let Some(old) = Original::apply(h, target) {
-                slot.insert(old);
+                if glass.place(h) {
+                    slot.insert((old, glass));
+                } else {
+                    old.restore(h);
+                }
             }
         }
     }
@@ -212,10 +251,7 @@ impl Opacity {
 
 impl Drop for Opacity {
     fn drop(&mut self) {
-        for (&id, frame) in &self.frames {
-            frame.restore(hwnd(id));
-        }
-        for (&id, old) in &self.layers {
+        for (&id, (old, _)) in &self.0 {
             old.restore(hwnd(id));
         }
     }
@@ -226,8 +262,38 @@ mod tests {
     use super::*;
 
     #[test]
-    fn native_opacity_skips_the_layer() {
-        assert_eq!(explorer_alpha(0), 255);
+    fn glass_follows_an_application_and_leaves_with_it() {
+        use windows::Win32::System::WinRT::*;
+        unsafe {
+            RoInitialize(RO_INIT_SINGLETHREADED).unwrap();
+            let _queue = CreateDispatcherQueueController(DispatcherQueueOptions {
+                dwSize: size_of::<DispatcherQueueOptions>() as u32, threadType: DQTYPE_THREAD_CURRENT, apartmentType: DQTAT_COM_STA,
+            }).unwrap();
+            let c = Compositor::new().unwrap();
+            let h = CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE, w!("STATIC"), None, WS_POPUP, -30000, -30000, 160, 80, None, None, None, None).unwrap();
+            let style = GetWindowLongW(h, GWL_EXSTYLE);
+            let _ = ShowWindow(h, SW_SHOWNOACTIVATE);
+            let mut effect = Opacity::default();
+            effect.track(h, ALPHA, &c);
+            assert!(effect.active());
+            let sheet = effect.0[&id(h)].1.window;
+            SetWindowPos(h, None, -29900, -29900, 250, 140, SWP_NOZORDER | SWP_NOACTIVATE).unwrap();
+            assert!(effect.follow());
+            assert_eq!(GetWindow(h, GW_HWNDNEXT).unwrap(), sheet);
+            let mut r = RECT::default();
+            GetWindowRect(sheet, &mut r).unwrap();
+            assert_eq!((r.right - r.left, r.bottom - r.top), (250, 140));
+            let _ = ShowWindow(h, SW_HIDE);
+            assert!(!effect.follow());
+            assert!(!IsWindow(Some(sheet)).as_bool());
+            assert_eq!(GetWindowLongW(h, GWL_EXSTYLE), style);
+            DestroyWindow(h).unwrap();
+        }
+    }
+
+    #[test]
+    fn legacy_zero_uses_the_default_glass_strength() {
+        assert_eq!(explorer_alpha(0), ALPHA);
     }
 
     #[test]
@@ -238,10 +304,6 @@ mod tests {
             let before = accent::get(h, DWMWA_SYSTEMBACKDROP_TYPE);
             for (level, expected) in [(9, 232), (15, 218), (25, 191)] {
                 let old = Original::apply(h, explorer_alpha(level)).unwrap();
-                if let Some(frame) = Backdrop::apply(h) {
-                    assert_eq!(accent::get(h, DWMWA_SYSTEMBACKDROP_TYPE), Some(MICA));
-                    frame.restore(h);
-                }
                 old.refresh(h);
                 let mut alpha = 0;
                 GetLayeredWindowAttributes(h, None, Some(&mut alpha), None).unwrap();
