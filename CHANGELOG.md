@@ -3,6 +3,32 @@
 What is under a version here becomes the text of its release, and what the program shows before it updates. So it is written for
 those who use Smooth: what they will notice, in plain words.
 
+## 0.4.2
+
+### Русский · Windows 11 x64
+
+Скачайте **smooth.exe**. Закройте предыдущую копию через «Выйти» и запустите новый файл. Если пользуетесь автозапуском, включите его заново в разделе «Общие» и проверьте настройку «Заменить панель задач».
+
+- В разделе «Оформление» появился минималистичный режим Проводника. Он скрывает строку команд, сохраняя вкладки и адресную строку. Исправлено перекрытие первых файлов.
+- Акриловое размытие можно включить отдельно для Проводника и для CMD и Windows Terminal. Для Проводника доступны нейтральный серый фон и три уровня прозрачности.
+- В режимах «Когда мешает» и «Всегда скрывать» развёрнутые окна могут занимать всю высоту экрана.
+- Убраны булавки с иконок открытых приложений. Закрепление сохранено.
+- При входе в Windows Smooth запускается в трее без открытия настроек.
+
+Оформление Проводника экспериментальное. Результат зависит от сборки Windows 11. Файл без цифровой подписи. Встроенная проверка обновлений пока обращается к исходному проекту. За новыми версиями этой сборки следите в Releases этого репозитория.
+
+### English · Windows 11 x64
+
+Download **smooth.exe**. Choose **Exit** in the previous copy, then launch the new file. If you use automatic startup, enable **Start with Windows** again in General and check **Replace the taskbar**.
+
+- Minimal mode hides the File Explorer command bar while keeping tabs and the address bar. The command bar no longer covers the first files in the list.
+- Separate acrylic controls for Explorer and terminals replace the old Mica option. Explorer uses a neutral backdrop with three transparency levels.
+- Maximized windows can use the full screen height in both auto-hide modes.
+- Running apps keep their pinned positions without pin badges.
+- Smooth starts in the tray at sign-in without opening Settings.
+
+Explorer styling is experimental and may vary across Windows 11 builds. The executable is unsigned. The built-in update check still points to the upstream project. Follow this repository’s Releases for updates to this build.
+
 ## 0.4.1
 
 ### Fixed
