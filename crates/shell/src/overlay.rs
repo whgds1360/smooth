@@ -448,8 +448,16 @@ impl Overlay {
                     let r = rect_of(&p);
                     let changed_edge = s.glass.anchor() != anchor;
                     if changed_edge { s.glass.set_anchor(anchor.0, anchor.1)?; }
-                    let jump = changed_edge || matches!(p.what, What::Menu(_)) && s.what != p.what;
-                    s.update(&cx, &p.what, r, dirty, if jump { None } else { motion.follow().filter(|_| s.what == p.what).or(motion.panel()) })?;
+                    let spring = if anchor_island(&p.what).is_some() && (changed_edge || s.what != p.what) {
+                        motion.morph(changed_edge)
+                    } else if changed_edge || matches!(p.what, What::Menu(_)) && s.what != p.what {
+                        None
+                    } else if s.what == p.what {
+                        motion.follow()
+                    } else {
+                        motion.panel()
+                    };
+                    s.update(&cx, &p.what, r, dirty, spring)?;
                 }
                 (None, Some(p)) => {
                     let r = rect_of(&p);

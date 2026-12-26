@@ -148,6 +148,11 @@ impl List<'_, '_, '_> {
             self.ui.toggle(r, ROW_PAD, ROW_RADIUS, on, title, act);
         }
     }
+    fn scale(&mut self, label: &str, size: Size, slide: Slide) {
+        if let Some(q) = self.row(label, "", 290.0) {
+            self.ui.slider(rect(q.right() - 290.0, q.cy() - 15.0, 290.0, 30.0), size.position(), None, label, slide);
+        }
+    }
     fn pick(&mut self, title: &str, sub: &str, items: &[Pick]) {
         let w = items.iter().map(|i| self.ui.p.measure(i.0, 12.5, 600)).fold(0.0, f32::max) + 26.0;
         let w = (w * items.len() as f32).min((self.a.w - 2.0 * ROW_PAD) * 0.62);
@@ -296,7 +301,8 @@ fn rows(l: &mut List, p: Page) {
             l.section(tr("Basics"));
             l.pick(tr("Language"), "", picks!(cfg.general.language, general.language; tr("Automatic") => Lang::Auto, "English" => Lang::En, "Polski" => Lang::Pl, "Русский" => Lang::Ru));
             l.field(tr("What to call you"), "", Field::Name, st.user.split(' ').next().unwrap_or(""));
-            l.pick(tr("Size"), "", picks!(cfg.general.size, general.size; tr("Small") => Size::Small, tr("Normal") => Size::Normal, tr("Large") => Size::Large, tr("Larger") => Size::Larger));
+            l.scale(tr("Size"), st.scale_preview.unwrap_or(cfg.general.size), Slide::Scale);
+            l.toggle(tr("Show percentages on sliders"), "", cfg.general.slider_percent, |c| c.general.slider_percent ^= true);
             l.section("Windows");
             l.switch(tr("Start with Windows"), "", st.autostart, Act::Autostart(!st.autostart));
             l.toggle(tr("Replace the taskbar"), tr("The Windows taskbar hides while this runs"), cfg.general.replace_taskbar, |c| c.general.replace_taskbar ^= true);
@@ -390,7 +396,7 @@ fn rows(l: &mut List, p: Page) {
         Page::Item(i) => {
             match i {
                 Island::Tray => {
-                    l.pick(tr("Tray size"), "", picks!(cfg.bar.tray_size, bar.tray_size; tr("Small") => Size::Small, tr("Normal") => Size::Normal, tr("Large") => Size::Large, tr("Larger") => Size::Larger));
+                    l.scale(tr("Tray size"), cfg.bar.tray_size, Slide::TrayScale);
                     l.toggle(tr("Mini Recycle Bin in the tray"), tr("Right-click to open, double-click to empty"), cfg.general.mini_bin, |c| c.general.mini_bin ^= true);
                 }
                 Island::Apps => {
@@ -573,6 +579,38 @@ fn rows(l: &mut List, p: Page) {
             l.toggle(tr("Tell me about my limits"), tr("When one is nearly used up, and when it is back"), cfg.ai.warn, |c| c.ai.warn ^= true);
         }
         Page::Feeds => {
+            l.section(tr("Icon group order"));
+            for &group in &cfg.bar.status_order {
+                let row = l.a.cut_top(43.0);
+                if l.dry { continue; }
+                let (name, glyph) = match group {
+                    StatusGroup::Weather => (tr("Weather"), g::GLOBE),
+                    StatusGroup::System => (tr("System icons"), g::SPEAKER),
+                    StatusGroup::Music => (tr("Music"), g::PLAY),
+                    StatusGroup::Clock => (tr("Date and time"), g::CALENDAR),
+                };
+                let c = l.ui.c;
+                let r = row.inset(0.0, 2.0);
+                let moving = st.moving_group.is_some_and(|(source, _)| source == group);
+                l.ui.p.fill(r, ROW_RADIUS, if moving { c.accent.alpha(0.22) } else { c.card });
+                if let Some((source, target)) = st.moving_group {
+                    if target == group && source != group {
+                        let index = |g| cfg.bar.status_order.iter().position(|x| *x == g);
+                        let y = if index(source) < index(target) { row.bottom() } else { row.y };
+                        l.ui.p.fill(rect(row.x, y - 1.0, row.w, 2.0), 1.0, c.accent);
+                    }
+                }
+                let mut q = r.inset(16.0, 0.0);
+                for x in [0.0, 5.0] {
+                    for y in [-5.0, 0.0, 5.0] { l.ui.p.circle(q.x + x, q.cy() + y, 1.4, c.dim); }
+                }
+                q.cut_left(19.0);
+                l.ui.p.icon(glyph, q.cut_left(22.0), 14.0, c.dim);
+                q.cut_left(8.0);
+                l.ui.text(name, q, 13.5, 400, c.text);
+                l.ui.spot(row, name, ROW_RADIUS, Act::None).status_group = Some(group);
+            }
+            l.section(tr("Clock and status"));
             l.toggle(tr("Show date"), "", cfg.bar.show_date, |c| c.bar.show_date ^= true);
             l.toggle(tr("Show album cover"), "", cfg.bar.show_cover, |c| c.bar.show_cover ^= true);
 

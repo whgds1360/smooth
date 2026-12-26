@@ -40,6 +40,8 @@ pub fn run(args: &[String]) -> Result<()> {
         let scale: f32 = val("scale").and_then(|s| s.parse().ok()).unwrap_or(1.0);
         let mut st = demo(!has("light"), val("wall"), val("accent").and_then(Color::parse));
         st.cfg.bar.show_date = !has("no-date");
+        st.cfg.general.slider_percent = !has("no-percent");
+        if has("reverse-status") { st.cfg.bar.status_order.reverse(); }
         if has("paused") {
             if let Some(t) = &mut st.track { t.playing = false; }
         }

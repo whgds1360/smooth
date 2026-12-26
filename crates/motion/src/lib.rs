@@ -1,6 +1,17 @@
 //! Springs that can be interrupted at any moment without a jump, and the motion
 //! tokens the shell is built from. No OS code.
 
+    #[test]
+    fn panel_transitions_follow_speed_and_avoid_cross_screen_overshoot() {
+        let m = Motion::default();
+        let fast = Motion { speed: Speed::Snappy, ..m };
+        let reduced = Motion { reduced: true, ..m };
+        for cross in [false, true] {
+            assert!(fast.morph(cross).unwrap().omega > m.morph(cross).unwrap().omega);
+            assert!(reduced.morph(cross).is_none());
+        }
+        assert_eq!(m.morph(true).unwrap().overshoot(), 0.0);
+    }
 use std::time::{Duration, Instant};
 
 /// A mass-1 spring. `omega` is the undamped angular frequency in rad/s, `zeta` the damping ratio.
@@ -169,6 +180,10 @@ impl Motion {
         self.spring(19.0, 1.0)
     }
     /// Selection rings, dragged things finding their place, icon magnification.
+    /// Moving a whole panel across the screen needs less overshoot than a local resize.
+    pub fn morph(&self, crosses_screen: bool) -> Option<Spring> {
+        if crosses_screen { self.spring(16.0, 1.0) } else { self.spring(17.0, 0.9) }
+    }
     pub fn follow(&self) -> Option<Spring> {
         self.spring(22.0, 0.82)
     }

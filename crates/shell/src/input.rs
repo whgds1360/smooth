@@ -8,7 +8,7 @@ use crate::ui::Role;
 use crate::uia::Ask;
 use crate::views::topic;
 use crate::win::{self, Button, Ev};
-use smooth_core::config::Island;
+use smooth_core::config::{Island, StatusGroup};
 use smooth_core::edit::{Move, TextBox};
 use smooth_core::i18n::tr;
 use smooth_core::layout::{drop_index, move_item};
@@ -40,6 +40,7 @@ pub enum Grab {
     App(String, isize),
     Island(Island),
     Row(Island),
+    Group,
     Pin(isize),
     /// A window hanging on the pointer by its picture.
     Window,
@@ -139,7 +140,12 @@ impl App {
                     }
                     (Slot::Sheet, _) if far > APP_DRAG => {
                         let place = *place;
-                        if let Some(i) = self.screens[n].spot(Slot::Sheet, place).and_then(|(s, _)| s.island) {
+                        if let Some(group) = self.screens[n].spot(Slot::Sheet, place).and_then(|(s, _)| s.status_group) {
+                            self.feel(n, Slot::Sheet, place, None);
+                            self.grab = Grab::Group;
+                            self.st.moving_group = Some((group, self.group_at(n, x, y).unwrap_or(group)));
+                            self.dirty |= topic::VIEW;
+                        } else if let Some(i) = self.screens[n].spot(Slot::Sheet, place).and_then(|(s, _)| s.island) {
                             self.feel(n, Slot::Sheet, place, None);
                             self.grab = Grab::Row(i);
                             self.st.moving_row = Some(i);
@@ -186,6 +192,15 @@ impl App {
             Grab::Text(f, slot) => {
                 let (f, slot) = (*f, *slot);
                 self.place_caret(n, slot, f, x, true);
+            }
+            Grab::Group => {
+                if let Some((group, old)) = self.st.moving_group {
+                    let target = self.group_at(n, x, y).unwrap_or(group);
+                    if target != old {
+                        self.st.moving_group = Some((group, target));
+                        self.dirty |= topic::VIEW;
+                    }
+                }
             }
             Grab::Row(_) => {
                 let target = self.row_at(n, x, y);
@@ -458,6 +473,12 @@ impl App {
         }
     }
 
+    fn group_at(&self, n: usize, x: f32, y: f32) -> Option<StatusGroup> {
+        let screen = &self.screens[n];
+        let (Slot::Sheet, Some(place)) = screen.hit(&self.st, x, y)? else { return None };
+        screen.spot(Slot::Sheet, place)?.0.status_group
+    }
+
     fn row_at(&self, n: usize, x: f32, y: f32) -> Option<RowTarget> {
         let s = self.screens[n].surface(Slot::Sheet)?;
         if s.what != What::Settings(Page::Advanced) { return None; }
@@ -520,6 +541,17 @@ impl App {
                 self.feel(n, slot, place, None);
             }
             Grab::Slide(s, ..) => self.slide_end(&s),
+            Grab::Group => {
+                self.dirty |= topic::VIEW;
+                let source = self.st.moving_group.take().map(|pair| pair.0);
+                if let (Button::Left, Some(from), Some(to)) = (button, source, self.group_at(n, x, y)) {
+                    self.set(|c| {
+                        let groups = &mut c.bar.status_order;
+                        let index = |g| groups.iter().position(|x| *x == g);
+                        if let (Some(i), Some(j)) = (index(from), index(to)) { move_item(groups, i, j); }
+                    });
+                }
+            }
             Grab::Row(i) => {
                 self.clear_row();
                 if let Some(t) = self.row_at(n, x, y).filter(|t| button == Button::Left && t.row != Some(i)) {
@@ -562,6 +594,10 @@ impl App {
                 }
             }
             Grab::Slide(s, ..) => self.slide_end(&s),
+            Grab::Group => {
+                self.st.moving_group = None;
+                self.dirty |= topic::VIEW;
+            }
             Grab::Row(_) => self.clear_row(),
             Grab::Pin(_) => {
                 self.st.moving_pin = None;
@@ -618,10 +654,23 @@ impl App {
                     self.dirty |= topic::MEDIA;
                 }
             }
+            Slide::Scale => {
+                self.st.scale_preview = Some(smooth_core::config::Size::from_position(v));
+                self.dirty |= topic::VIEW;
+            }
+            Slide::TrayScale => self.set(|c| c.bar.tray_size = smooth_core::config::Size::from_position(v)),
             Slide::Tint => self.set(|c| c.look.tint = 0.3 + 0.65 * v),
         }
     }
     fn slide_end(&mut self, s: &Slide) {
+        // Recreating the input window during a drag would lose pointer capture.
+        if matches!(s, Slide::Scale) {
+            if let Some(size) = self.st.scale_preview.take() {
+                if size.percent() != self.st.cfg.general.size.percent() {
+                    self.set(|c| c.general.size = size);
+                }
+            }
+        }
         // A song is moved once, when the finger lifts.
         if let (Slide::Seek, Some(t)) = (s, &self.st.track) {
             let _ = self.to.media.send(smooth_platform::media::Cmd::Seek(t.position));
@@ -816,7 +865,7 @@ impl App {
     // The keyboard.
 
     fn key_down(&mut self, k: u16) {
-        if matches!(self.grab, Grab::Pin(_)) && VIRTUAL_KEY(k) == VK_ESCAPE {
+        if matches!(self.grab, Grab::Pin(_) | Grab::Group) && VIRTUAL_KEY(k) == VK_ESCAPE {
             self.let_go();
             win::capture(None);
             return;

@@ -84,17 +84,39 @@ choice!(MotionSpeed { Normal, Relaxed, Snappy });
 choice!(Clock { Auto, H24, H12 });
 choice!(Units { Celsius, Fahrenheit });
 choice!(Lang { Auto, En, Pl, Ru });
-choice!(Size { Normal, Small, Large, Larger });
+choice!(StatusGroup { Weather, System, Music, Clock });
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Size {
+    #[default]
+    Normal,
+    Small,
+    Large,
+    Larger,
+    #[serde(untagged)]
+    Percent(u8),
+}
 choice!(Engine { Google, DuckDuckGo, Bing, Brave });
 
 impl Size {
-    pub fn factor(self) -> f32 {
+    pub fn percent(self) -> u8 {
         match self {
-            Size::Small => 0.88,
-            Size::Normal => 1.0,
-            Size::Large => 1.14,
-            Size::Larger => 1.3,
+            Size::Small => 88,
+            Size::Normal => 100,
+            Size::Large => 114,
+            Size::Larger => 130,
+            Size::Percent(p) => p.clamp(88, 130),
         }
+    }
+    pub fn factor(self) -> f32 {
+        self.percent() as f32 / 100.0
+    }
+    pub fn position(self) -> f32 {
+        (self.percent() - 88) as f32 / 42.0
+    }
+    pub fn from_position(v: f32) -> Self {
+        Self::Percent(88 + (42.0 * v.clamp(0.0, 1.0)).round() as u8)
     }
 }
 
@@ -166,6 +188,7 @@ pub struct General {
     pub language: Lang,
     pub name: String,
     pub size: Size,
+    pub slider_percent: bool,
     pub replace_taskbar: bool,
     pub mini_bin: bool,
     pub win_key: bool,
@@ -220,6 +243,7 @@ pub struct Bar {
     pub hidden_tiles: Vec<QuickTile>,
     pub show_date: bool,
     pub show_cover: bool,
+    pub status_order: Vec<StatusGroup>,
     pub alignment: BTreeMap<Island, BarAlign>,
     pub all_screens: bool,
     pub hide: Hide,
@@ -313,6 +337,7 @@ impl Default for General {
             language: Lang::Auto,
             name: String::new(),
             size: Size::Normal,
+            slider_percent: true,
             replace_taskbar: true,
             mini_bin: false,
             win_key: true,
@@ -413,6 +438,7 @@ impl Default for Bar {
             hidden_tiles: vec![],
             show_date: true,
             show_cover: true,
+            status_order: StatusGroup::ALL.to_vec(),
             alignment: BTreeMap::new(),
             order: vec![Disk, Memory, Cpu, Status, Apps, Ai],
             all_screens: true,
@@ -514,6 +540,11 @@ impl Config {
         }
         self.bar.grid_columns = self.bar.grid_columns.clamp(1, 9);
         self.bar.grid_rows = self.bar.grid_rows.clamp(1, 9);
+        let mut groups = Vec::new();
+        for &group in self.bar.status_order.iter().chain(StatusGroup::ALL) {
+            if !groups.contains(&group) { groups.push(group); }
+        }
+        self.bar.status_order = groups;
         let mut seen = std::collections::HashSet::new();
         self.bar.order.retain(|i| *i != Island::Pill && seen.insert(*i));
         self.bar.edges.remove(&Island::Pill);
@@ -627,6 +658,9 @@ mod tests {
         c.bar.pinned_tiles = true;
         c.bar.rounded_tiles = false;
         c.bar.tray_size = Size::Large;
+        c.general.size = Size::Percent(107);
+        c.general.slider_percent = false;
+        c.bar.status_order.reverse();
         c.bar.hidden_tiles = vec![QuickTile::Focus, QuickTile::Cast];
         c.bar.show_cover = false;
         c.bar.show_date = false;
@@ -636,6 +670,17 @@ mod tests {
         c.weather.town = Some(Town { name: "Łódź".into(), region: "PL".into(), lat: 51.7, lon: 19.4 });
         c.bar.pins = Some(vec!["a".into()]);
         assert_eq!(Config::parse(&toml::to_string_pretty(&c).unwrap()), c);
+    }
+    #[test]
+    fn scale_and_groups_survive_legacy_settings() {
+        let mut c = Config::parse("[general]\nsize = \"large\"");
+        assert_eq!(c.general.size.percent(), 114);
+        for p in 88..=130 {
+            assert_eq!(Size::from_position(Size::Percent(p).position()).percent(), p);
+        }
+        c.bar.status_order = vec![StatusGroup::Clock, StatusGroup::Clock];
+        c.repair();
+        assert_eq!(c.bar.status_order, [StatusGroup::Clock, StatusGroup::Weather, StatusGroup::System, StatusGroup::Music]);
     }
     #[test]
     fn one_bad_value_costs_one_value() {

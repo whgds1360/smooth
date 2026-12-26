@@ -138,6 +138,8 @@ pub enum Field {
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Slide {
+    Scale,
+    TrayScale,
     Volume,
     Brightness(isize),
     App(String),
@@ -352,6 +354,8 @@ pub enum Pill {
 
 pub struct State {
     pub moving_pin: Option<(String, Option<String>)>,
+    pub scale_preview: Option<smooth_core::config::Size>,
+    pub moving_group: Option<(smooth_core::config::StatusGroup, smooth_core::config::StatusGroup)>,
     pub moving_row: Option<Island>,
     pub row_target: Option<RowTarget>,
     pub cfg: Config,
@@ -501,6 +505,8 @@ impl State {
             recent: vec![],
             timer: None,
             moving_pin: None,
+            scale_preview: None,
+            moving_group: None,
             moving_row: None,
             row_target: None,
             tab: Tab::Stash,

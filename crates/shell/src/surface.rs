@@ -801,6 +801,7 @@ impl Surface {
         let key = views::key(cx.st, what);
         let mut change = views::change(&self.key, &key);
         let other = self.what != *what;
+        let morph = other && crate::overlay::anchor_island(&self.what).is_some() && crate::overlay::anchor_island(what).is_some();
         if change == views::Change::InPlace && other && !views::flows(&self.what, what) {
             change = views::Change::Page;
         }
@@ -826,14 +827,18 @@ impl Surface {
                 next.ring = Some(f);
             }
             next.paint(cx, &self.glass, what, r, false)?;
-            let (out, into) = (cx.motion.content_out(), cx.motion.content_in());
+            let (out, into) = if morph {
+                (cx.motion.content_out().mul_f32(1.4), cx.motion.content_in().mul_f32(1.25))
+            } else {
+                (cx.motion.content_out(), cx.motion.content_in())
+            };
             if !into.is_zero() {
                 let (ax, ay) = self.glass.anchor();
                 for v in [&next.root, &next.above] {
                     fade(v, Some(0.0), 1.0, into, out.mul_f32(0.5))?;
                     // It opens up together with the glass.
                     v.SetCenterPoint(Vector3 { X: next.size.w * ax, Y: next.size.h * ay, Z: 0.0 })?;
-                    zoom(v, Some(0.95), 1.0, into * 3)?;
+                    if !morph { zoom(v, Some(0.95), 1.0, into * 3)?; }
                 }
             }
             let was = std::mem::replace(&mut self.page, next);

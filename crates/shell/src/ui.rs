@@ -118,6 +118,7 @@ pub struct Spot {
     pub tip: Option<String>,
     /// Can be dragged along the bar.
     pub drag: Option<String>,
+    pub status_group: Option<smooth_core::config::StatusGroup>,
     pub island: Option<smooth_core::config::Island>,
     /// Something of the stash that can be dragged into other programs.
     pub take: Option<u64>,
@@ -237,6 +238,7 @@ impl<'a, 'p> Ui<'a, 'p> {
             value: 0.0,
             tip: None,
             drag: None,
+            status_group: None,
             island: None,
             take: None,
             pic: None,
@@ -288,6 +290,19 @@ impl<'a, 'p> Ui<'a, 'p> {
         self.p.fill(fill, q, self.c.accent);
         if let Some(gl) = glyph {
             self.p.icon(gl, rect(r.x, r.y, r.h, r.h), (r.h * 0.44).min(17.0), self.c.on_accent);
+        }
+        if self.st.cfg.general.slider_percent {
+            let value = match slide {
+                Slide::Scale | Slide::TrayScale => smooth_core::config::Size::from_position(v).percent(),
+                Slide::Tint => (30.0 + 65.0 * v).round() as u8,
+                _ => (100.0 * v).round() as u8,
+            };
+            let label = format!("{value}%");
+            let text = r.inset(12.0, 0.0);
+            self.right(&label, text, 12.5, 600, self.c.text);
+            self.p.clip(fill);
+            self.right(&label, text, 12.5, 600, self.c.on_accent);
+            self.p.unclip();
         }
         let s = self.spot(r, label, q, Act::Slide(slide));
         s.role = Role::Slider;

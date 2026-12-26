@@ -274,55 +274,69 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
                     s.detail = detail;
                 }
             };
-            if let Some(w) = &st.weather {
-                chunk(f, tr("Weather"), degrees(st, w.temp), Act::Toggle(What::Weather), &mut |f| {
-                    f.text(sky_glyph(w.sky, w.day), 14.0, 400, c.text);
-                    f.gap(5.0);
-                    f.text(&degrees(st, w.temp), 13.0, 600, c.text);
-                });
+            use smooth_core::config::StatusGroup;
+            for group in &st.cfg.bar.status_order {
+                match group {
+                    StatusGroup::Weather => {
+                        if let Some(w) = &st.weather {
+                            chunk(f, tr("Weather"), degrees(st, w.temp), Act::Toggle(What::Weather), &mut |f| {
+                                f.text(sky_glyph(w.sky, w.day), 14.0, 400, c.text);
+                                f.gap(5.0);
+                                f.text(&degrees(st, w.temp), 13.0, 600, c.text);
+                            });
+                        }
+                    }
+                    StatusGroup::System => {
+                        let now = format!("{}, {}", if st.net.name.is_empty() { tr("Not connected") } else { &st.net.name }, percent(st.sound.volume));
+                        chunk(f, tr("Quick settings"), now, Act::Toggle(What::Quick(Quick::Main)), &mut |f| {
+                            if !st.in_use.microphone.is_empty() {
+                                f.icon(g::MIC, 13.0, c.warn);
+                                f.gap(7.0);
+                            }
+                            if !st.in_use.camera.is_empty() {
+                                f.icon(g::CAMERA, 13.0, c.good);
+                                f.gap(7.0);
+                            }
+                            f.icon(net_glyph(st), 15.0, if st.net.online { c.text } else { c.dim });
+                            f.gap(8.0);
+                            f.icon(volume_glyph(st), 15.0, if st.sound.muted { c.dim } else { c.text });
+                            if let Some(b) = &st.battery {
+                                f.gap(8.0);
+                                f.icon(battery_glyph(b), 17.0, if b.percent <= 10 && !b.plugged { c.bad } else { c.text });
+                                f.gap(3.0);
+                                f.sized(&format!("{}%", b.percent), "88%", 12.5, 400, c.dim);
+                            }
+                        });
+                    }
+                    StatusGroup::Music => {
+                        if let Some(t) = st.track.as_ref().filter(|_| st.cfg.bar.show_cover) {
+                            chunk(f, tr("Music"), t.title.clone(), Act::Toggle(What::Home), &mut |f| {
+                                f.add(30.0, |ui, r| {
+                                    let cover = r.center(30.0, 30.0);
+                                    match &st.cover {
+                                        Some(k) => ui.p.image(&k.1, cover, 9.0, 1.0),
+                                        None => ui.picture(&IconRef::App(t.app.clone()), cover),
+                                    }
+                                    if t.playing {
+                                        ui.p.fill(cover.center(30.0, 14.0), 3.0, Color::BLACK.alpha(0.65));
+                                        ui.out.wave = Some((cover.center(22.0, 12.0), music_color(st)));
+                                    }
+                                });
+                            });
+                        }
+                    }
+                    StatusGroup::Clock => {
+                        let now = smooth_core::i18n::long_date(day) + ", " + &st.clock(minutes(st.now));
+                        chunk(f, tr("Home"), now, Act::Toggle(What::Home), &mut |f| {
+                            if st.cfg.bar.show_date {
+                                f.text(&format!("{} {}", weekday_short(day.weekday()), day.d), 13.0, 400, c.dim);
+                                f.gap(7.0);
+                            }
+                            f.sized(&st.clock(minutes(st.now)), &st.clock(20 * 60), 13.5, 600, c.text);
+                        });
+                    }
+                }
             }
-            let now = format!("{}, {}", if st.net.name.is_empty() { tr("Not connected") } else { &st.net.name }, percent(st.sound.volume));
-            chunk(f, tr("Quick settings"), now, Act::Toggle(What::Quick(Quick::Main)), &mut |f| {
-                if !st.in_use.microphone.is_empty() {
-                    f.icon(g::MIC, 13.0, c.warn);
-                    f.gap(7.0);
-                }
-                if !st.in_use.camera.is_empty() {
-                    f.icon(g::CAMERA, 13.0, c.good);
-                    f.gap(7.0);
-                }
-                f.icon(net_glyph(st), 15.0, if st.net.online { c.text } else { c.dim });
-                f.gap(8.0);
-                f.icon(volume_glyph(st), 15.0, if st.sound.muted { c.dim } else { c.text });
-                if let Some(b) = &st.battery {
-                    f.gap(8.0);
-                    f.icon(battery_glyph(b), 17.0, if b.percent <= 10 && !b.plugged { c.bad } else { c.text });
-                    f.gap(3.0);
-                    f.sized(&format!("{}%", b.percent), "88%", 12.5, 400, c.dim);
-                }
-            });
-            let now = smooth_core::i18n::long_date(day) + ", " + &st.clock(minutes(st.now));
-            chunk(f, tr("Home"), now, Act::Toggle(What::Home), &mut |f| {
-                if let Some(t) = st.track.as_ref().filter(|_| st.cfg.bar.show_cover) {
-                    f.add(30.0, |ui, r| {
-                        let cover = r.center(30.0, 30.0);
-                        match &st.cover {
-                            Some(k) => ui.p.image(&k.1, cover, 9.0, 1.0),
-                            None => ui.picture(&IconRef::App(t.app.clone()), cover),
-                        }
-                        if t.playing {
-                            ui.p.fill(cover.center(30.0, 14.0), 3.0, Color::BLACK.alpha(0.65));
-                            ui.out.wave = Some((cover.center(22.0, 12.0), music_color(st)));
-                        }
-                    });
-                    f.gap(8.0);
-                }
-                if st.cfg.bar.show_date {
-                    f.text(&format!("{} {}", weekday_short(day.weekday()), day.d), 13.0, 400, c.dim);
-                    f.gap(7.0);
-                }
-                f.sized(&st.clock(minutes(st.now)), &st.clock(20 * 60), 13.5, 600, c.text);
-            });
             f.gap(6.0);
             return;
         }
