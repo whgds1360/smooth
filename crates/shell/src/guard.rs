@@ -28,9 +28,13 @@ pub fn detach(pid: u32) {
 
 /// The guard itself.
 pub fn watch(pid: u32) {
+    let restore = || {
+        taskbar::restore();
+        smooth_platform::wins::CompactFolders::recover(pid);
+    };
     let code = unsafe {
         let Ok(p) = OpenProcess(PROCESS_SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION, false, pid) else {
-            recover_if_idle(&name(), taskbar::restore);
+            recover_if_idle(&name(), restore);
             return;
         };
         // Holds almost nothing in memory while it waits.
@@ -43,7 +47,7 @@ pub fn watch(pid: u32) {
         (code, util::now() - started)
     };
     // The next copy may be there already. It looks after the taskbar itself.
-    if !recover_if_idle(&name(), taskbar::restore) {
+    if !recover_if_idle(&name(), restore) {
         return;
     }
     let second = Duration::from_secs(1);
@@ -67,7 +71,7 @@ pub fn watch(pid: u32) {
             break;
         }
         std::thread::sleep(second);
-        if !recover_if_idle(&name(), taskbar::restore) {
+        if !recover_if_idle(&name(), restore) {
             break;
         }
         if !taskbar::hidden() {
