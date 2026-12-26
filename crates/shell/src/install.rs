@@ -31,18 +31,41 @@ fn wrong(m: impl std::fmt::Display) -> Error {
     Error::new(E_FAIL, m.to_string())
 }
 
+fn startup_command(path: &Path) -> String {
+    format!("\"{}\" --startup", path.display())
+}
+
+fn registered(command: &str, path: &Path) -> bool {
+    command.trim().eq_ignore_ascii_case(&startup_command(path))
+}
+
 pub fn autostart() -> bool {
     let off = util::reg_bytes(HKEY_CURRENT_USER, APPROVED, APP).is_some_and(|b| b.first().is_some_and(|b| b & 1 != 0));
-    !off && util::reg_text(HKEY_CURRENT_USER, RUN, APP).is_some()
+    !off && util::reg_text(HKEY_CURRENT_USER, RUN, APP).is_some_and(|value| registered(&value, &exe()))
 }
+
 pub fn set_autostart(on: bool) -> Done {
-    util::reg_delete(HKEY_CURRENT_USER, APPROVED, APP);
     if on {
-        util::reg_set_text(HKEY_CURRENT_USER, RUN, APP, &format!("\"{}\"", exe().display()))
+        util::reg_set_text(HKEY_CURRENT_USER, RUN, APP, &startup_command(&exe()))?;
+        util::reg_delete(HKEY_CURRENT_USER, APPROVED, APP);
     } else {
         util::reg_delete(HKEY_CURRENT_USER, RUN, APP);
-        Ok(())
+        util::reg_delete(HKEY_CURRENT_USER, APPROVED, APP);
     }
+    if on != autostart() || (!on && util::reg_text(HKEY_CURRENT_USER, RUN, APP).is_some()) {
+        return Err(wrong(tr("Start with Windows")));
+    }
+    Ok(())
+}
+
+#[test]
+fn startup_points_to_this_copy_and_stays_quiet() {
+    let path = Path::new(r"C:\Test User\Программы\Smooth.exe");
+    let line = startup_command(path);
+    assert_eq!(line, r#""C:\Test User\Программы\Smooth.exe" --startup"#);
+    assert!(registered(&line, path));
+    assert!(!registered(&line, Path::new(r"C:\old\Smooth.exe")));
+    assert!(!registered(&line.replace("--startup", "--try"), path));
 }
 
 fn folder(var: &str, rest: &str) -> PathBuf {
@@ -96,7 +119,7 @@ pub fn install() -> Done {
     if from != to {
         // From now on Windows starts the installed copy, not the downloaded one.
         if util::reg_text(HKEY_CURRENT_USER, RUN, APP).is_some() {
-            util::reg_set_text(HKEY_CURRENT_USER, RUN, APP, &format!("\"{path}\""))?;
+            util::reg_set_text(HKEY_CURRENT_USER, RUN, APP, &startup_command(&to))?;
         }
         Command::new(&to).spawn().map_err(wrong)?;
     }

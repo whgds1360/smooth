@@ -47,6 +47,7 @@ pub enum Tick {
     Look,
     Cover,
     WorkArea,
+    SignInIcon,
     GlassPosition,
     Folders,
     Tip,
@@ -141,6 +142,7 @@ pub struct Services {
 pub struct Run {
     /// Beside the Windows taskbar: no keys taken, nothing hidden.
     pub trial: bool,
+    pub startup: bool,
     /// Never take the keyboard; for automatic checks.
     pub hands_off: bool,
     /// Only on these screens: the first is bit 0. None of them means whatever the settings say.
@@ -327,6 +329,9 @@ impl App {
         a.windows();
         a.build()?;
         a.take_over();
+        if a.run.startup {
+            a.after(Tick::SignInIcon, 300);
+        }
         // Everything else arrives while the bar is already there.
         wins::watch(a.link.post(Msg::Windows));
         os::privacy::watch(a.link.post(Msg::InUse));
@@ -587,6 +592,11 @@ impl App {
                     self.after(Tick::Folders, 350);
                 }
             }
+            Tick::SignInIcon => {
+                if self.run.startup && !win::sign_in_icon(self.host, true) {
+                    self.after(Tick::SignInIcon, 3000);
+                }
+            }
             Tick::GlassPosition => {
                 if self.opacity.follow() {
                     self.after(Tick::GlassPosition, 32);
@@ -772,6 +782,9 @@ impl App {
             }
             Ev::Power => self.power(),
             Ev::Explorer => {
+                if self.run.startup {
+                    self.later(Tick::SignInIcon, 300);
+                }
                 self.after(Tick::Pins, 300);
                 self.after(Tick::Windows, 80);
                 // A new taskbar knows nothing about the old one, nor about our strips.
@@ -2095,6 +2108,9 @@ impl App {
         self.quit = true;
     }
     fn leave(&mut self) {
+        if self.run.startup {
+            win::sign_in_icon(self.host, false);
+        }
         self.drives.update(None);
         self.accents = Default::default();
         self.folders.sync(false);
