@@ -12,6 +12,7 @@ use std::sync::OnceLock;
 use std::time::{Duration, Instant};
 use windows::core::*;
 use windows::Win32::Foundation::*;
+use windows::Win32::Graphics::Dwm::*;
 use windows::Win32::Graphics::Gdi::*;
 use windows::Win32::System::Threading::{GetCurrentProcessId, CREATE_NO_WINDOW};
 use windows::Win32::UI::Shell::*;
@@ -202,6 +203,38 @@ fn unmask(h: HWND) -> bool {
     }
 }
 
+// Explorer replaces the taskbar region during the edge animation. Keep
+// its composition surface hidden too, including the WinUI child visuals.
+// Record ownership on the HWND so the recovery process can undo it.
+const CLOAK: PCWSTR = w!("Smooth.Taskbar.Cloak.1");
+
+fn cloak(h: HWND, hide: bool) -> bool {
+    unsafe {
+        let ours = !GetPropW(h, CLOAK).is_invalid();
+        if !hide && !ours {
+            return true;
+        }
+        let mut flags = 0u32;
+        let size = size_of::<u32>() as u32;
+        if DwmGetWindowAttribute(h, DWMWA_CLOAKED, &mut flags as *mut _ as _, size).is_ok() {
+            if hide && flags & DWM_CLOAKED_APP != 0 {
+                return true;
+            }
+        } else if hide {
+            return false;
+        }
+        if hide && !ours && SetPropW(h, CLOAK, Some(HANDLE(1usize as _))).is_err() {
+            return false;
+        }
+        let value = BOOL::from(hide);
+        let ok = DwmSetWindowAttribute(h, DWMWA_CLOAK, &value as *const _ as _, size).is_ok();
+        if (hide && !ours && !ok) || (!hide && ok) {
+            let _ = RemovePropW(h, CLOAK);
+        }
+        ok || !IsWindow(Some(h)).as_bool()
+    }
+}
+
 fn mask_bars() {
     if RETURNED.load(SeqCst) || !hidden() {
         return;
@@ -209,6 +242,9 @@ fn mask_bars() {
     for h in explorer_bars() {
         if RETURNED.load(SeqCst) {
             break;
+        }
+        if crate::util::win11() {
+            cloak(h, true);
         }
         mask(h);
     }
@@ -260,6 +296,7 @@ pub fn restore() {
     let mut restored = true;
     for &h in &bars {
         restored &= unmask(h);
+        restored &= cloak(h, false);
     }
     let show = || {
         for h in &bars {
@@ -364,6 +401,20 @@ pub fn place(args: &[String]) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn the_guard_only_uncloaks_a_surface_we_took_over() {
+        unsafe {
+            let h = CreateWindowExW(WS_EX_TOOLWINDOW, w!("STATIC"), None, WS_POPUP, -30000, -30000, 320, 48, None, None, None, None).unwrap();
+            assert!(cloak(h, true));
+            assert!(cloak(h, true));
+            assert!(!GetPropW(h, CLOAK).is_invalid());
+            assert!(cloak(h, false));
+            assert!(GetPropW(h, CLOAK).is_invalid());
+            assert!(cloak(h, false));
+            DestroyWindow(h).unwrap();
+        }
+    }
+
     #[test]
     fn a_full_window_region_survives_repeated_masking_and_an_explorer_redraw() {
         unsafe {

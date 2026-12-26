@@ -613,7 +613,7 @@ impl App {
                 self.after(Tick::Look, 2000);
             }
             // A missing show event must not leave the Windows taskbar up indefinitely.
-            Tick::Cover => self.check_taskbar(750),
+            Tick::Cover => self.check_taskbar(250),
             // Explorer may still report the old state during a rapid mode change.
             Tick::WorkArea => {
                 if self.replacing_taskbar() {
