@@ -268,6 +268,7 @@ fn rows(l: &mut List, p: Page) {
         Page::AppLook { explorer, console } => {
             l.link(tr("File Explorer"), if explorer { g::UP } else { g::DOWN }, Page::AppLook { explorer: !explorer, console });
             if explorer {
+                l.toggle(tr("Minimal mode"), tr("Hide the Windows 11 command bar"), cfg.look.minimal_explorer, |c| c.look.minimal_explorer ^= true);
                 l.toggle(tr("Accent File Explorer"), tr("Window frame and drive bars in This PC (experimental)"), cfg.look.accent_explorer, |c| c.look.accent_explorer ^= true);
                 l.toggle(tr("Acrylic in File Explorer"), "", cfg.look.transparent_explorer, |c| c.look.transparent_explorer ^= true);
                 if cfg.look.transparent_explorer {

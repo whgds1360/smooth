@@ -512,3 +512,5 @@ Window transparency = Прозрачность окна
 Applies to text and icons too = Включая текст и значки
 Acrylic in File Explorer = Акрил в Проводнике
 Acrylic in CMD and Windows Terminal = Акрил в CMD и Windows Terminal
+Minimal mode = Минималистичный режим
+Hide the Windows 11 command bar = Скрыть строку команд в Windows 11

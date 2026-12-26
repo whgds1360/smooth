@@ -6,6 +6,8 @@ mod command;
 mod drives;
 pub use drives::DriveBars;
 pub use accent::{explorer_colour, Accents};
+mod compact;
+pub use compact::CompactFolders;
 mod opacity;
 pub use opacity::Opacity;
 use smooth_core::layout::land;

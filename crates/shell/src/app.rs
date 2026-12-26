@@ -48,6 +48,7 @@ pub enum Tick {
     Cover,
     WorkArea,
     GlassPosition,
+    Folders,
     Tip,
     /// The pointer left a preview.
     Unhover,
@@ -225,6 +226,7 @@ pub struct App {
     pins_were: Vec<String>,
     drives: wins::DriveBars,
     accents: wins::Accents,
+    folders: wins::CompactFolders,
     opacity: wins::Opacity,
     quit: bool,
 }
@@ -316,6 +318,7 @@ impl App {
             pins_were: vec![],
             drives: Default::default(),
             accents: Default::default(),
+            folders: Default::default(),
             opacity: Default::default(),
             quit: false,
         };
@@ -336,6 +339,7 @@ impl App {
         for t in [Tick::Minute, Tick::Weather, Tick::Calendars, Tick::Github, Tick::Limits, Tick::Agents, Tick::Look] {
             a.at(t, now);
         }
+        a.after(Tick::Folders, 0);
         a.arrived();
         Ok(a)
     }
@@ -576,6 +580,13 @@ impl App {
                 }
             }
             Tick::Haul => self.haul(),
+            Tick::Folders => {
+                let on = !self.run.trial && self.st.cfg.look.minimal_explorer;
+                self.folders.sync(on);
+                if on {
+                    self.after(Tick::Folders, 350);
+                }
+            }
             Tick::GlassPosition => {
                 if self.opacity.follow() {
                     self.after(Tick::GlassPosition, 32);
@@ -1977,6 +1988,9 @@ impl App {
         f(&mut self.st.cfg);
         self.st.cfg.repair();
         let now = self.st.cfg.clone();
+        if was.look.minimal_explorer != now.look.minimal_explorer {
+            self.after(Tick::Folders, 0);
+        }
         if was.look.transparent_explorer != now.look.transparent_explorer
             || was.look.transparent_console != now.look.transparent_console
             || was.look.explorer_transparency != now.look.explorer_transparency
@@ -2083,6 +2097,7 @@ impl App {
     fn leave(&mut self) {
         self.drives.update(None);
         self.accents = Default::default();
+        self.folders.sync(false);
         self.opacity = Default::default();
         self.screen_time();
         self.save();
