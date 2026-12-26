@@ -99,7 +99,8 @@ impl Original {
 }
 
 use windows::Win32::System::WinRT::Composition::ICompositorDesktopInterop;
-use windows::UI::Composition::{Compositor, Desktop::DesktopWindowTarget};
+use windows::UI::Composition::{CompositionEffectSourceParameter, Compositor, Desktop::DesktopWindowTarget};
+use smooth_compose::effect::Effect;
 
 #[derive(Default)]
 pub struct Opacity(HashMap<isize, (Original, Glass)>);
@@ -109,10 +110,16 @@ pub struct Opacity(HashMap<isize, (Original, Glass)>);
 struct Glass {
     window: HWND,
     target: Option<DesktopWindowTarget>,
+    native: Option<(HWND, u32, u32)>,
 }
 
 impl Drop for Glass {
     fn drop(&mut self) {
+        if let Some((h, owner, before)) = self.native {
+            if pid(h) == owner && accent::get(h, DWMWA_SYSTEMBACKDROP_TYPE) == Some(DWMSBT_NONE.0 as u32) {
+                accent::set(h, DWMWA_SYSTEMBACKDROP_TYPE, before);
+            }
+        }
         self.target.take();
         unsafe { let _ = DestroyWindow(self.window); }
     }
@@ -123,7 +130,7 @@ unsafe extern "system" fn glass_proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> L
 }
 
 impl Glass {
-    fn new(c: &Compositor) -> Result<Self> {
+    fn new(c: &Compositor, explorer: bool) -> Result<Self> {
         unsafe {
             let hi = windows::Win32::System::LibraryLoader::GetModuleHandleW(None)?;
             let name = w!("Smooth.Glass");
@@ -131,17 +138,41 @@ impl Glass {
             RegisterClassW(&wc);
             let flags = WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_TRANSPARENT | WS_EX_NOREDIRECTIONBITMAP | WS_EX_LAYERED;
             let h = CreateWindowExW(flags, name, None, WS_POPUP, 0, 0, 1, 1, None, None, Some(hi.into()), None)?;
-            let mut glass = Self { window: h, target: None };
+            let mut glass = Self { window: h, target: None, native: None };
             SetLayeredWindowAttributes(h, COLORREF(0), 255, LWA_ALPHA)?;
             let on = BOOL(1);
             DwmSetWindowAttribute(h, DWMWA_USE_HOSTBACKDROPBRUSH, &on as *const _ as _, 4)?;
             let target = c.cast::<ICompositorDesktopInterop>()?.CreateDesktopWindowTarget(h, false)?;
             let sprite = c.CreateSpriteVisual()?;
-            sprite.SetBrush(&c.CreateHostBackdropBrush()?)?;
+            let behind = c.CreateHostBackdropBrush()?;
+            if explorer {
+                // Only the pixels behind the folder lose their hue. Explorer draws
+                // its icons, thumbnails and selection above this visual.
+                let source = CompositionEffectSourceParameter::Create(h!("behind"))?;
+                let fx = Effect::saturation(source.cast()?, 0.0);
+                let grey = c.CreateEffectFactory(&fx)?.CreateBrush()?;
+                grey.SetSourceParameter(h!("behind"), &behind)?;
+                sprite.SetBrush(&grey)?;
+            } else {
+                sprite.SetBrush(&behind)?;
+            }
             sprite.SetRelativeSizeAdjustment(windows_numerics::Vector2 { X: 1.0, Y: 1.0 })?;
             target.SetRoot(&sprite)?;
             glass.target = Some(target);
             Ok(glass)
+        }
+    }
+
+    // Explorer can reinstate its wallpaper tint when activated. Keep the
+    // latest requested material for teardown, including changes on focus.
+    fn neutralise(&mut self, h: HWND) {
+        let Some(current) = accent::get(h, DWMWA_SYSTEMBACKDROP_TYPE) else { return };
+        let none = DWMSBT_NONE.0 as u32;
+        if current == none {
+            return;
+        }
+        if accent::set(h, DWMWA_SYSTEMBACKDROP_TYPE, none) {
+            self.native = Some((h, pid(h), current));
         }
     }
 
@@ -203,6 +234,9 @@ impl Opacity {
             let alpha = if wanted(&name, true, false) { target } else { ALPHA };
             if wanted(&name, explorer, console) && old.target == alpha && glass.place(h) {
                 old.refresh(h);
+                if wanted(&name, true, false) {
+                    glass.neutralise(h);
+                }
                 return true;
             }
             old.restore(h);
@@ -219,7 +253,7 @@ impl Opacity {
                 while let Ok(h) = unsafe { FindWindowExW(None, after, name, None) } {
                     after = Some(h);
                     if unsafe { IsWindowVisible(h).as_bool() } {
-                        self.track(h, target, c);
+                        self.track(h, target, c, true);
                     }
                 }
             }
@@ -228,18 +262,21 @@ impl Opacity {
             for w in list {
                 let h = hwnd(w.hwnd);
                 if wanted(&class(h), false, true) {
-                    self.track(h, ALPHA, c);
+                    self.track(h, ALPHA, c, false);
                 }
             }
         }
     }
 
-    fn track(&mut self, h: HWND, target: u8, c: &Compositor) {
+    fn track(&mut self, h: HWND, target: u8, c: &Compositor, explorer: bool) {
         if let std::collections::hash_map::Entry::Vacant(slot) = self.0.entry(id(h)) {
             if unsafe { IsIconic(h).as_bool() } || cloaked(h) { return; }
-            let Ok(glass) = Glass::new(c) else { return };
+            let Ok(mut glass) = Glass::new(c, explorer) else { return };
             if let Some(old) = Original::apply(h, target) {
                 if glass.place(h) {
+                    if explorer {
+                        glass.neutralise(h);
+                    }
                     slot.insert((old, glass));
                 } else {
                     old.restore(h);
@@ -274,9 +311,19 @@ mod tests {
             let style = GetWindowLongW(h, GWL_EXSTYLE);
             let _ = ShowWindow(h, SW_SHOWNOACTIVATE);
             let mut effect = Opacity::default();
-            effect.track(h, ALPHA, &c);
+            let original = accent::get(h, DWMWA_SYSTEMBACKDROP_TYPE);
+            effect.track(h, ALPHA, &c, true);
             assert!(effect.active());
             let sheet = effect.0[&id(h)].1.window;
+            if let Some(before) = original {
+                let none = DWMSBT_NONE.0 as u32;
+                assert_eq!(accent::get(h, DWMWA_SYSTEMBACKDROP_TYPE), Some(none));
+                for material in [DWMSBT_TABBEDWINDOW.0 as u32, before] {
+                    assert!(accent::set(h, DWMWA_SYSTEMBACKDROP_TYPE, material));
+                    effect.0.get_mut(&id(h)).unwrap().1.neutralise(h);
+                    assert_eq!(accent::get(h, DWMWA_SYSTEMBACKDROP_TYPE), Some(none));
+                }
+            }
             SetWindowPos(h, None, -29900, -29900, 250, 140, SWP_NOZORDER | SWP_NOACTIVATE).unwrap();
             assert!(effect.follow());
             assert_eq!(GetWindow(h, GW_HWNDNEXT).unwrap(), sheet);
@@ -286,6 +333,7 @@ mod tests {
             let _ = ShowWindow(h, SW_HIDE);
             assert!(!effect.follow());
             assert!(!IsWindow(Some(sheet)).as_bool());
+            assert_eq!(accent::get(h, DWMWA_SYSTEMBACKDROP_TYPE), original);
             assert_eq!(GetWindowLongW(h, GWL_EXSTYLE), style);
             DestroyWindow(h).unwrap();
         }

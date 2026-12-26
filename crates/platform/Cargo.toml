@@ -9,6 +9,7 @@ license.workspace = true
 
 [dependencies]
 smooth-core.workspace = true
+smooth-compose.workspace = true
 windows.workspace = true
 windows-numerics.workspace = true
 windows-core.workspace = true
