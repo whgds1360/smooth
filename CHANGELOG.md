@@ -3,6 +3,75 @@
 What is under a version here becomes the text of its release, and what the program shows before it updates. So it is written for
 those who use Smooth: what they will notice, in plain words.
 
+## 0.4.3
+
+### Русский · Windows x64
+
+Скачайте **smooth.exe**, закройте предыдущую копию через «Выйти» и запустите новый файл. Если используете автозапуск, проверьте путь к новой копии в разделе «Общие».
+
+#### Панель и расположение островков
+
+- В «Панель → Выравнивание» можно выбрать верхний или нижний край и общее выравнивание слева, по центру, справа или по ширине. По умолчанию островки расположены снизу по центру.
+- В расширенных настройках перетаскивайте островки между списками «Вверху» и «Внизу», меняйте их порядок и выравнивание по отдельности.
+- В режиме «Если мешает» каждый край реагирует на окна независимо. Когда окно доходит до верхнего ряда, нижний может оставаться видимым.
+- Появился отдельный островок для перехода в настройки. Его можно отключить. В разделах без собственных параметров больше нет дублирующей настройки положения.
+- Всплывающие панели открываются под верхним рядом или над нижним, оставляя островки на месте. Это касается часов, погоды, трея, «Пуска», виджетов и быстрых настроек, включая сеть, Bluetooth, звук и питание.
+- При переключении панелей стеклянный фон плавно перемещается и меняет размер, а содержимое сменяется постепенно. Учитываются скорость и характер анимации Smooth и отключение анимации в Windows.
+- Трей подстраивается под число видимых значков, включая мини-корзину. В строке помещается до восьми значков, неполная последняя строка выравнивается по центру.
+
+#### Часы, музыка и быстрые настройки
+
+- Отдельная капсула объединена с часами и состоянием. Нажмите на время или обложку, чтобы открыть музыку, таймер, концентрацию, заметки, задачи, уведомления и календарь. Шестерёнка ведёт в настройки этого островка.
+- На островке часов появляются временные сообщения, коды, снимки экрана и индикатор громкости. Нажатие на погоду открывает прогноз, а на системные значки — быстрые настройки.
+- Перетаскиванием меняйте порядок четырёх групп — погоды, системных значков, музыки, даты и времени. Дату и обложку можно скрыть независимо. Эквалайзер находится в центре обложки и исчезает на паузе.
+- Размер интерфейса и значков трея регулируется ползунками от 88 до 130% с шагом 1%. В «Общих» можно скрыть проценты на ползунках. Это не меняет отображение заряда батареи.
+
+#### Пуск и поиск
+
+- Перемещайте значок Windows влево, в центр или вправо без перестановки приложений. Меню выравнивается по соответствующему краю или центру островка. Отдельная настройка центрирует его прямо над или под значком.
+- Ширина меню учитывает размер островка и длину подсказки поиска. При нехватке места значки переносятся на новые строки, высота увеличивается до доступного предела, затем появляется прокрутка.
+- В строке «Сетка плиток» нажмите «Авто» или введите число столбцов и строк от 1 до 9. При вводе числа включается ручной режим.
+- Включите «Фон плиток приложений» для закреплённых программ и выберите прямые или закруглённые углы. Перетаскивайте значки для изменения порядка. Esc отменяет перенос. Порядок сохраняется после перезапуска.
+- Закреплённые приложения, недавние файлы и все приложения можно скрывать независимо. Если скрыть все три раздела, останется строка поиска. Скрытие сохраняет закрепления и не исключает приложения из поиска.
+- Обновлены русские и польские подписи. При загрузке прежних настроек сохраняются положение часов, масштаб и выбранный размер сетки.
+
+**Ограничение Windows 10.** На сборке 19045 тест прозрачности Проводника не прошёл. Эффект стекла может не включиться. Полная совместимость с Windows 10 не подтверждена.
+
+Файл без цифровой подписи. Встроенная проверка обновлений обращается к исходному проекту. За обновлениями этой сборки следите в Releases этого репозитория.
+
+### English · Windows x64
+
+Download **smooth.exe**, choose **Exit** in the previous copy, then launch the new file. If you use automatic startup, check the new location in General.
+
+#### Bar and popovers
+
+- Choose the top or bottom edge and left, center, right or spread alignment for all islands. The default is bottom center. Advanced settings let you drag islands between rows, reorder them and align each one independently.
+- Each edge now checks window overlap independently. A window touching the top row can leave the bottom row visible.
+- An optional Settings island opens preferences. Island pages no longer duplicate position controls.
+- Home, weather, tray, Start, widgets and quick settings open below a top row or above a bottom row. Network, Bluetooth, sound and power follow the same edge. The islands stay in place.
+- Open popovers glide between positions, resize and crossfade their contents. Transitions respect Smooth’s motion preferences and Windows reduced motion.
+- The tray fits its visible icons, including the mini Recycle Bin, with up to eight icons per row and a centered final row.
+
+#### Clock, music and controls
+
+- The clock and status island replaces the separate pill. Click the time or cover to open music, timer, focus, stash, tasks, notifications and calendar. The gear opens the combined settings.
+- The clock also shows temporary notifications, codes, screenshots and volume. Weather and system icons still open the forecast and quick settings.
+- Drag to reorder weather, system icons, music and date/time. Hide the date and album cover independently. The centered equalizer disappears when playback pauses.
+- Interface and tray scale sliders support 88–130% in one-percent increments. General includes a switch for slider percentages, independent of the battery percentage.
+
+#### Start and search
+
+- Place the Windows button on the left, in the center or on the right without reordering apps. Align the menu to the apps island or center it on the button.
+- Start adapts to the island width while reserving space for the search prompt. Apps wrap and the menu grows vertically before scrolling.
+- Choose Auto or enter 1–9 columns and rows directly. Enable optional pinned tile backgrounds with square or rounded corners.
+- Drag pinned apps to reorder them. Press Esc to cancel. The order persists across restarts.
+- Hide pinned apps, recent files and all apps independently. Hide all three for search alone. Pins and search results are preserved.
+- Updated Russian and Polish labels. Existing clock placement, scale and grid preferences carry over.
+
+**Windows 10 limitation.** The File Explorer transparency test failed on build 19045. The glass effect may not activate. Full Windows 10 compatibility has not been verified.
+
+The executable is unsigned. The built-in updater still checks the upstream project. Follow this repository’s Releases for new builds.
+
 ## 0.4.2
 
 ### Русский · Windows 11 x64
