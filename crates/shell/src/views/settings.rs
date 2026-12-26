@@ -447,11 +447,36 @@ fn rows(l: &mut List, p: Page) {
                 picks!(cfg.bar.start_align, bar.start_align; tr("Left") => StartAlign::Left, tr("Center") => StartAlign::Center, tr("Right") => StartAlign::Right),
             );
             l.toggle(tr("Center Start on the Windows icon"), "", cfg.bar.center_start, |c| c.bar.center_start ^= true);
-            l.pick(
-                tr("Tile grid"),
-                "",
-                picks!(cfg.bar.start_grid, bar.start_grid; tr("Automatic") => StartGrid::Auto, "3×3" => StartGrid::Three, "4×3" => StartGrid::Four, "5×3" => StartGrid::Five, "6×3" => StartGrid::Six),
-            );
+            let auto = cfg.bar.start_grid == StartGrid::Auto;
+            l.toggle(tr("Tile grid"), tr("Automatic"), auto, |c| {
+                c.bar.start_grid = if c.bar.start_grid == StartGrid::Auto { StartGrid::Manual } else { StartGrid::Auto };
+            });
+            if !auto {
+                if let Some(mut q) = l.row(tr("Columns × rows"), "1–9", 146.0) {
+                    let mut fields = q.cut_right(146.0).center(146.0, 34.0);
+                    let left = fields.cut_left(58.0);
+                    l.ui.center("×", fields.cut_left(30.0), 15.0, 400, l.ui.c.dim);
+                    l.ui.field(left, Field::GridColumns, tr("Columns"), None, 13.0);
+                    l.ui.field(fields, Field::GridRows, tr("Rows"), None, 13.0);
+                }
+            }
+            let label = tr("Pinned app tiles");
+            if !cfg.bar.pinned_tiles {
+                l.toggle(label, "", false, |c| c.bar.pinned_tiles = true);
+            } else if let Some(mut q) = l.row(label, "", 292.0) {
+                let toggle = q.cut_right(54.0);
+                let rounded = cfg.bar.rounded_tiles;
+                let choices = [
+                    (tr("Square").into(), !rounded, Act::Set(Rc::new(|c| c.bar.rounded_tiles = false))),
+                    (tr("Rounded").into(), rounded, Act::Set(Rc::new(|c| c.bar.rounded_tiles = true))),
+                ];
+                let from = l.ui.out.spots.len();
+                l.ui.segments(q.cut_right(238.0).center(238.0, 34.0), &choices);
+                for spot in &mut l.ui.out.spots[from..] {
+                    spot.detail = tr("Tile corners").into();
+                }
+                l.ui.toggle(toggle, 0.0, ROW_RADIUS, true, label, Act::Set(Rc::new(|c| c.bar.pinned_tiles = false)));
+            }
             l.section(tr("Search"));
             l.pick(
                 tr("Search the web with"),

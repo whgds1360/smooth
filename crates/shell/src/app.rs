@@ -1697,6 +1697,8 @@ impl App {
                 for (f, t) in [(Field::Name, &c.general.name), (Field::Font, &c.look.font), (Field::Github, &c.feeds.github)] {
                     self.st.drafts.insert(f, TextBox::new(t));
                 }
+                self.st.drafts.insert(Field::GridColumns, TextBox::new(&c.bar.grid_columns.to_string()));
+                self.st.drafts.insert(Field::GridRows, TextBox::new(&c.bar.grid_rows.to_string()));
                 self.st.autostart = crate::install::autostart();
                 self.st.claude_ready = crate::install::claude_ready();
             }

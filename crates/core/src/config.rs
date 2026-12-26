@@ -15,16 +15,17 @@ macro_rules! choice {
     };
 }
 
-choice!(StartGrid { Auto, Three, Four, Five, Six });
+choice!(StartGrid { Auto, Three, Four, Five, Six, Manual });
 
 impl StartGrid {
-    pub fn fixed(self) -> Option<usize> {
+    pub fn fixed(self, custom: usize) -> Option<usize> {
         match self {
             Self::Auto => None,
             Self::Three => Some(3),
             Self::Four => Some(4),
             Self::Five => Some(5),
             Self::Six => Some(6),
+            Self::Manual => Some(custom),
         }
     }
 }
@@ -210,6 +211,10 @@ pub struct Bar {
     pub start_align: StartAlign,
     pub center_start: bool,
     pub start_grid: StartGrid,
+    pub grid_columns: usize,
+    pub grid_rows: usize,
+    pub pinned_tiles: bool,
+    pub rounded_tiles: bool,
     pub order: Vec<Island>,
     pub tray_size: Size,
     pub hidden_tiles: Vec<QuickTile>,
@@ -399,6 +404,10 @@ impl Default for Bar {
             start_align: StartAlign::Left,
             center_start: false,
             start_grid: StartGrid::Auto,
+            grid_columns: 3,
+            grid_rows: 3,
+            pinned_tiles: false,
+            rounded_tiles: true,
             tray_size: Size::Normal,
             hidden_tiles: vec![],
             hide_pill: false,
@@ -497,6 +506,12 @@ impl Config {
         c
     }
     pub fn repair(&mut self) {
+        if let Some(cols) = self.bar.start_grid.fixed(self.bar.grid_columns) {
+            self.bar.grid_columns = cols;
+            self.bar.start_grid = StartGrid::Manual;
+        }
+        self.bar.grid_columns = self.bar.grid_columns.clamp(1, 9);
+        self.bar.grid_rows = self.bar.grid_rows.clamp(1, 9);
         let mut seen = std::collections::HashSet::new();
         self.bar.order.retain(|i| seen.insert(*i));
         for (must, at) in [(Island::Pill, self.bar.order.len() / 2), (Island::Status, 0), (Island::Apps, usize::MAX)] {
@@ -590,7 +605,11 @@ mod tests {
         c.bar.edges.insert(Island::Apps, Edge::Top);
         c.bar.start_align = StartAlign::Right;
         c.bar.center_start = true;
-        c.bar.start_grid = StartGrid::Five;
+        c.bar.start_grid = StartGrid::Manual;
+        c.bar.grid_columns = 5;
+        c.bar.grid_rows = 4;
+        c.bar.pinned_tiles = true;
+        c.bar.rounded_tiles = false;
         c.bar.tray_size = Size::Large;
         c.bar.hidden_tiles = vec![QuickTile::Focus, QuickTile::Cast];
         c.bar.hide_pill = true;

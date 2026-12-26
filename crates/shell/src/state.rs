@@ -117,6 +117,8 @@ pub enum Tab {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum Field {
+    GridColumns,
+    GridRows,
     Search,
     Todo,
     Agenda,

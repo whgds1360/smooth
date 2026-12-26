@@ -37,7 +37,7 @@ const CELL: f32 = 100.0;
 
 fn columns(st: &State, w: f32) -> usize {
     let auto = ((w / CELL) as usize).clamp(3, COLS);
-    st.cfg.bar.start_grid.fixed().unwrap_or(auto).min(((w / 80.0) as usize).max(1))
+    st.cfg.bar.start_grid.fixed(st.cfg.bar.grid_columns).unwrap_or(auto).min(((w / 80.0) as usize).max(1))
 }
 
 fn recent_columns(w: f32) -> usize {
@@ -61,12 +61,20 @@ mod tests {
             let (width, height) = fit(&st, &sh, ctx, 52.0);
             let w = width - 2.0 * PAD;
             assert!(w >= sh.measure(tr("Search apps, files and the web"), 15.0, 400, None).0 + 54.0);
-            assert_eq!(columns(&st, w), grid.fixed().unwrap_or(3));
+            assert_eq!(columns(&st, w), grid.fixed(st.cfg.bar.grid_columns).unwrap_or(3));
             assert_eq!(height, 2.0 * PAD + 60.0 + 30.0 + TILE * 3.0 + 50.0);
             assert!(list_height(&st, w) > 30.0 + TILE * 3.0);
             if grid != StartGrid::Auto {
                 assert_eq!(fit(&st, &sh, ctx, 850.0), (width, height));
             }
+        }
+        st.cfg.bar.start_grid = StartGrid::Manual;
+        for n in 1..=9 {
+            st.cfg.bar.grid_columns = n;
+            st.cfg.bar.grid_rows = n;
+            let (width, height) = fit(&st, &sh, ctx, 52.0);
+            assert_eq!(columns(&st, width - 2.0 * PAD), n);
+            assert_eq!(height, (176.0 + n as f32 * TILE).min(ctx.h - 90.0));
         }
     }
 }
@@ -88,14 +96,15 @@ fn result_height(st: &State, w: f32) -> f32 {
 pub fn fit(st: &State, sh: &Shared, ctx: Ctx, island: f32) -> (f32, f32) {
     // Field padding, magnifier, gap and a small allowance for text rounding.
     let prompt = sh.measure(tr("Search apps, files and the web"), 15.0, 400, None).0.ceil() + 28.0 + 18.0 + 8.0 + 6.0;
-    let grid = st.cfg.bar.start_grid.fixed();
+    let grid = st.cfg.bar.start_grid.fixed(st.cfg.bar.grid_columns);
     let preferred = grid.map_or_else(|| (island - 2.0 * PAD).min(COLS as f32 * CELL), |n| n as f32 * CELL);
     let width = (preferred.max(3.0 * CELL).max(prompt) + 2.0 * PAD).min(ctx.w - 24.0);
     let w = width - 2.0 * PAD;
     let content = if searching(st) {
         result_height(st, w) + if w >= 560.0 { 32.0 } else { 0.0 }
     } else {
-        let limit = 30.0 + 3.0 * TILE;
+        let rows = if grid.is_some() { st.cfg.bar.grid_rows } else { 3 };
+        let limit = 30.0 + rows as f32 * TILE;
         let visible = if grid.is_some() { limit } else { list_height(st, w).min(limit) };
         visible + 10.0 + 40.0
     };
@@ -150,13 +159,25 @@ fn recent(st: &State) -> usize {
     }
 }
 
-fn tile(ui: &mut Ui, r: Rect, id: &str) {
+fn tile(ui: &mut Ui, r: Rect, id: &str, pinned: bool) {
     let name = ui.st.app_name(id);
-    let q = r.inset(4.0, 3.0);
-    ui.spot(q, &name, 16.0, Act::Launch(id.into())).alt = Act::Open(What::Menu(Menu::StartApp(id.into())));
+    let tiled = pinned && ui.st.cfg.bar.pinned_tiles;
+    let (q, radius) = if tiled {
+        let q = r.inset(2.0, 2.0);
+        let radius = if ui.st.cfg.bar.rounded_tiles { 12.0 } else { 0.0 };
+        ui.p.fill(q, radius, ui.c.track);
+        (q, radius)
+    } else {
+        (r.inset(4.0, 3.0), 16.0)
+    };
+    ui.spot(q, &name, radius, Act::Launch(id.into())).alt = Act::Open(What::Menu(Menu::StartApp(id.into())));
     let key = ui.st.cfg.bar.icons.get(id).map_or(id, |s| s.as_str());
     ui.picture(&IconRef::App(key.into()), rect(q.cx() - 20.0, q.y + 12.0, 40.0, 40.0));
-    ui.center(&name, rect(q.x + 5.0, q.bottom() - 28.0, q.w - 10.0, 20.0), 12.0, 400, ui.c.text);
+    if tiled {
+        ui.text(&name, rect(q.x + 8.0, q.bottom() - 26.0, q.w - 16.0, 20.0), 12.0, 400, ui.c.text);
+    } else {
+        ui.center(&name, rect(q.x + 5.0, q.bottom() - 28.0, q.w - 10.0, 20.0), 12.0, 400, ui.c.text);
+    }
 }
 
 pub fn body(ui: &mut Ui) {
@@ -174,7 +195,7 @@ pub fn body(ui: &mut Ui) {
     }
     for row in pins.chunks(cols) {
         for (id, r) in row.iter().zip(a.cut_top(TILE).columns(cols, 0.0)) {
-            tile(ui, r, id);
+            tile(ui, r, id, true);
         }
     }
     if recent(st) > 0 {
@@ -196,7 +217,7 @@ pub fn body(ui: &mut Ui) {
     }
     for row in listed(st).chunks(cols) {
         for (app, r) in row.iter().zip(a.cut_top(TILE).columns(cols, 0.0)) {
-            tile(ui, r, &app.id);
+            tile(ui, r, &app.id, false);
         }
     }
 }

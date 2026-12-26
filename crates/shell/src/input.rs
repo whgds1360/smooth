@@ -719,7 +719,13 @@ impl App {
             }
             VK_V if ctrl => {
                 if let Some(clipboard::Clip::Text(s)) = clipboard::read(host) {
-                    t.insert(&s);
+                    if matches!(f, Field::GridColumns | Field::GridRows) {
+                        if matches!(s.trim().as_bytes(), [b'1'..=b'9']) {
+                            *t = TextBox::new(s.trim());
+                        }
+                    } else {
+                        t.insert(&s);
+                    }
                 }
             }
             _ => return false,
@@ -739,7 +745,12 @@ impl App {
         }
         let Some(f) = self.st.field else { return };
         self.show_focus(None);
-        self.st.drafts.entry(f).or_default().insert(c.encode_utf8(&mut [0; 4]));
+        if matches!(f, Field::GridColumns | Field::GridRows) {
+            if !matches!(c, '1'..='9') { return; }
+            self.st.drafts.insert(f, TextBox::new(&c.to_string()));
+        } else {
+            self.st.drafts.entry(f).or_default().insert(c.encode_utf8(&mut [0; 4]));
+        }
         self.dirty |= topic::EDIT;
         self.edited(f);
     }

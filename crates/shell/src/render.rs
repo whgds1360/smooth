@@ -39,6 +39,13 @@ pub fn run(args: &[String]) -> Result<()> {
         let gfx = Gfx::new()?;
         let scale: f32 = val("scale").and_then(|s| s.parse().ok()).unwrap_or(1.0);
         let mut st = demo(!has("light"), val("wall"), val("accent").and_then(Color::parse));
+        if let Some(style @ ("square" | "rounded")) = val("tiles") {
+            st.cfg.bar.start_grid = smooth_core::config::StartGrid::Manual;
+            st.drafts.insert(Field::GridColumns, TextBox::new("3"));
+            st.drafts.insert(Field::GridRows, TextBox::new("3"));
+            st.cfg.bar.pinned_tiles = true;
+            st.cfg.bar.rounded_tiles = style == "rounded";
+        }
         let name = args.first().map_or("bar", |s| s.as_str());
         if name == "layers" {
             let dir = std::path::PathBuf::from(args.get(1).map_or(".", |s| s.as_str()));
