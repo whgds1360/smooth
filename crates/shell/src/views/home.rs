@@ -1,4 +1,4 @@
-//! The pill's main panel: music, timer, things kept, the day.
+//! Clock panel: music, timer, things kept, the day.
 use super::bar::{greeting, music_color};
 use crate::state::*;
 use crate::ui::*;
@@ -63,7 +63,13 @@ pub fn draw(ui: &mut Ui) {
     let mut head = a.cut_top(50.0);
     a.cut_top(12.0);
     let set = head.cut_right(36.0);
-    ui.icon_button(set.center(34.0, 34.0), g::SETTINGS, tr("Settings"), Act::Open(What::Settings(Page::General)));
+    ui.icon_button(set.center(34.0, 34.0), g::SETTINGS, tr("Settings"), Act::Open(What::Settings(Page::Feeds)));
+    if let Some(agent) = st.busy_agents().first() {
+        let b = head.cut_right(36.0).center(30.0, 30.0);
+        let label = format!("{} · {}", agent.title, super::bar::doing(agent.phase));
+        let button = ui.icon_button(b, g::CODE, &label, Act::Agent(agent.id.clone()));
+        button.tip = Some(label);
+    }
     if let Some(r) = st.update.newer() {
         let b = head.cut_right(36.0).center(30.0, 30.0);
         ui.p.fill(b, 15.0, c.accent.alpha(0.18));
@@ -100,7 +106,8 @@ pub fn draw(ui: &mut Ui) {
             .collect();
         ui.segments(a.cut_top(36.0), &items);
         a.cut_top(10.0);
-        let mut list = a.cut_top(LIST);
+        let reserve = if h.calendar { 56.0 + weeks(st) as f32 * 32.0 + 56.0 + agenda_height(st) + 10.0 } else { 0.0 };
+        let mut list = a.cut_top((a.h - reserve).clamp(90.0, LIST));
         a.cut_top(10.0);
         if on == Tab::Todo {
             ui.field(list.cut_bottom(36.0), Field::Todo, tr("Add a to-do"), Some(g::ADD), 13.0);
@@ -335,11 +342,12 @@ fn calendar(ui: &mut Ui, mut a: Rect) {
     for (i, r) in names.into_iter().enumerate() {
         ui.center(weekday_short(first.add(i as i64).weekday()).trim_end_matches('.'), r, 11.5, 400, c.faint);
     }
+    let week_h = ((a.h - 56.0 - agenda_height(st)) / weeks(st) as f32).clamp(20.0, 40.0);
     for week in 0..weeks(st) {
-        for (i, r) in a.cut_top(40.0).inset(0.0, 1.0).columns(7, 4.0).into_iter().enumerate() {
+        for (i, r) in a.cut_top(week_h).inset(0.0, 1.0).columns(7, 4.0).into_iter().enumerate() {
             let d = first.add((week * 7 + i) as i64);
             let on = d == st.day;
-            let q = r.center(36.0, 36.0);
+            let q = r.center(36.0, (week_h - 2.0).min(36.0));
             if on {
                 ui.p.fill(q, 12.0, c.accent);
             } else if d == today {

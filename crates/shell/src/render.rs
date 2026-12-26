@@ -77,7 +77,9 @@ pub fn run(args: &[String]) -> Result<()> {
         let out = args.get(1).cloned().unwrap_or("out.png".into());
         // The first pass finds out which pictures are needed.
         for _ in 0..2 {
-            let (w, h, px) = paint(&gfx, &st, &list, scale)?;
+            let edge = val("edge").filter(|v| matches!(*v, "top" | "bottom"));
+            if edge.is_some() { st.code = None; }
+            let (w, h, px) = paint(&gfx, &st, &list, scale, edge)?;
             let wanted: Vec<String> = st.wanted.borrow_mut().drain().collect();
             for k in wanted {
                 let i = crate::icons::load(&k).map(|p| Bitmap::new(p.w, p.h, p.bgra));
@@ -414,14 +416,20 @@ pub fn view(p: &mut Painter, st: &State, ctx: Ctx, w: &What, r: Rect) -> Out {
     });
     out
 }
-fn paint(gfx: &Rc<Gfx>, st: &State, list: &[What], scale: f32) -> Result<(u32, u32, Vec<u8>)> {
+fn paint(gfx: &Rc<Gfx>, st: &State, list: &[What], scale: f32, edge: Option<&str>) -> Result<(u32, u32, Vec<u8>)> {
     let sh = &gfx.shared;
     let mut ctx = Ctx { apps: 10, monitor: 1, w: 1920.0, h: 1080.0 };
+    let owner = edge.and_then(|_| list.first().and_then(crate::overlay::anchor_island)).map(What::Island);
     let (w, h) = match list.first() {
         None => (1920.0, 130.0),
         Some(x) => {
             let s = views::size(st, sh, ctx, x);
-            (s.0 + 80.0, s.1 + 80.0)
+            if let Some(i) = &owner {
+                let b = views::size(st, sh, ctx, i);
+                (s.0.max(b.0) + 80.0, s.1 + b.1 + 90.0)
+            } else {
+                (s.0 + 80.0, s.1 + 80.0)
+            }
         }
     };
     let (pw, ph) = ((w * scale) as u32, (h * scale) as u32);
@@ -441,7 +449,15 @@ fn paint(gfx: &Rc<Gfx>, st: &State, list: &[What], scale: f32) -> Result<(u32, u
                 }
             }
             Some(x) => {
-                let r = rect(40.0, 40.0, w - 80.0, h - 80.0);
+                let r = if let Some(i) = &owner {
+                    let b = views::size(st, sh, ctx, i);
+                    let bar = rect((w - b.0) / 2.0, if edge == Some("top") { 40.0 } else { h - b.1 - 40.0 }, b.0, b.1);
+                    glass(p, st, bar, views::radius(i, b.1));
+                    view(p, st, ctx, i, bar);
+                    layout::popover(st, Ctx { w, h, ..ctx }, bar, views::size(st, sh, ctx, x))
+                } else {
+                    rect(40.0, 40.0, w - 80.0, h - 80.0)
+                };
                 glass(p, st, r, views::radius(x, r.h));
                 view(p, st, ctx, x, r);
             }

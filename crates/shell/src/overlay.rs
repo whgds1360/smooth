@@ -44,12 +44,13 @@ pub struct Cargo {
     pub to: Option<Landing>,
 }
 
-/// Which island a panel grows out of, if it does.
-pub fn grows_from(w: &What) -> Option<Island> {
+/// Resolve the live island even when a subpage was opened from another popup.
+pub fn anchor_island(w: &What) -> Option<Island> {
     match w {
-        What::Home | What::Start | What::Code | What::Clips | What::Shot | What::Update => Some(Island::Status),
-        What::Quick(Quick::Tray) => None,
-        What::Quick(_) => Some(Island::Status),
+        What::Quick(Quick::Tray) => Some(Island::Tray),
+        What::Home | What::Weather | What::Quick(_) | What::Code | What::Clips | What::Shot | What::Update => Some(Island::Status),
+        What::Start | What::Windows(_) => Some(Island::Apps),
+        What::Widget(i) => Some(*i),
         _ => None,
     }
 }
@@ -326,9 +327,7 @@ impl Overlay {
         let sh = self.gfx.shared.clone();
         let mine = |p: &Option<Panel>| p.clone().filter(|p| p.monitor == self.m.id);
         let (panel, menu, tip) = (mine(&shown.panel), mine(&shown.menu), mine(&shown.picker).or_else(|| mine(&shown.tip)));
-        let origin = |w: &What| if *w == What::Start && st.cfg.bar.order.contains(&Island::Apps) { None } else { grows_from(w) };
-        let grown = panel.as_ref().and_then(|p| Some((origin(&p.what)?, views::size(st, &sh, self.ctx, &p.what))));
-        let mut places = layout::islands(st, &sh, &mut self.ctx, grown);
+        let mut places = layout::islands(st, &sh, &mut self.ctx, None);
         if self.alone {
             if let Some(p) = places.iter_mut().find(|p| p.0 == Island::Status) {
                 p.1.x = ((self.ctx.w - p.1.w) / 2.0).round();
@@ -339,8 +338,6 @@ impl Overlay {
                 p.1.x = x - p.1.w / 2.0;
             }
         }
-        let bottom = st.cfg.bar.edge == Edge::Bottom;
-        let edge = if bottom { (0.5, 1.0) } else { (0.5, 0.0) };
         let cx = Cx { gfx: &self.gfx, st, motion, ctx: self.ctx, scale: self.scale, lens: &self.lens };
         let size = (self.m.w as f32, self.m.h as f32);
         let first = self.bar.is_empty();
@@ -349,12 +346,11 @@ impl Overlay {
         let mut old = std::mem::take(&mut self.bar);
         for (i, r) in &places {
             let edge = if st.cfg.bar.edge_of(*i) == Edge::Bottom { (0.5, 1.0) } else { (0.5, 0.0) };
-            let what = panel.as_ref().map(|p| &p.what).filter(|w| origin(w) == Some(*i)).cloned().unwrap_or(What::Island(*i));
+            let what = What::Island(*i);
             match old.iter().position(|b| b.0 == *i) {
                 Some(k) => {
                     let (_, mut s) = old.remove(k);
                     let held = shown.held.is_some_and(|h| h.0 == *i);
-                    let opens = matches!(s.what, What::Island(_)) && !matches!(what, What::Island(_));
                     // Growing swings a little, going back does not.
                     let spring = match panel {
                         _ if held || unseen => None,
@@ -362,7 +358,7 @@ impl Overlay {
                         _ => motion.panel(),
                     };
                     s.update(&cx, &what, *r, dirty, spring)?;
-                    if opens || held {
+                    if held {
                         s.glass.lift(0.0, motion.feedback())?;
                         // Panels lie above the other islands.
                         if let Some((_, c)) = self.carriers.iter().find(|c| c.0 == *i) {
@@ -402,14 +398,24 @@ impl Overlay {
         let cx = Cx { gfx: &self.gfx, st, motion, ctx: self.ctx, scale: self.scale, lens: &self.lens };
 
         // What floats: at most one popover, one sheet, one menu, one tooltip.
-        let floating = |p: &Option<Panel>, sheet: bool| p.clone().filter(|p| origin(&p.what).is_none() && in_the_middle(&p.what) == sheet);
+        let floating = |p: &Option<Panel>, sheet: bool| p.clone().filter(|p| in_the_middle(&p.what) == sheet);
         let apps = places.iter().find(|i| i.0 == Island::Apps && st.cfg.bar.magnify).map(|i| i.1);
+        let source = |p: &Panel| {
+            let Some(i) = anchor_island(&p.what) else { return p.from };
+            let find = |id| places.iter().find(|(k, _)| *k == id).map(|(_, r)| *r);
+            let mut r = find(i).or_else(|| find(Island::Status)).unwrap_or(p.from);
+            if matches!(p.what, What::Windows(_)) && p.from.w > 0.0 {
+                r.x = p.from.x;
+                r.w = p.from.w;
+            }
+            r
+        };
         let rect_of = |p: &Panel| {
             let s = views::size(st, &sh, cx.ctx, &p.what);
             match &p.what {
                 w if in_the_middle(w) => layout::middle(cx.ctx, s),
                 What::Start => {
-                    let mut anchor = places.iter().find(|(i, _)| *i == Island::Apps).map_or(p.from, |(_, r)| *r);
+                    let mut anchor = source(p);
                     let s = views::start::fit(st, &sh, cx.ctx, anchor.w);
                     let bar = &st.cfg.bar;
                     anchor.x = if bar.center_start {
@@ -424,20 +430,25 @@ impl Overlay {
                         bar.start_align.menu_x(anchor.x, anchor.w, s.0)
                     };
                     anchor.w = s.0;
-                    layout::above(st, cx.ctx, anchor, s, 10.0)
+                    layout::popover(st, cx.ctx, anchor, s)
                 }
                 What::Menu(_) => layout::at(st, cx.ctx, p.from.x, p.from.y, s),
                 // Magnified apps reach above the bar.
                 What::Tip(_) => layout::above(st, cx.ctx, p.from, s, if apps.is_some_and(|a| a.contains(p.from.cx(), p.from.cy())) { 19.0 } else { 9.0 }),
-                _ => layout::above(st, cx.ctx, p.from, s, 10.0),
+                _ => layout::popover(st, cx.ctx, source(p), s),
             }
         };
-        let slots = [(&mut self.pop, floating(&panel, false), edge), (&mut self.sheet, floating(&panel, true), (0.5, 0.5)), (&mut self.menu, menu, (0.0, 0.0)), (&mut self.tip, tip, edge)];
+        let edge_anchor = |p: &Option<Panel>| {
+            if p.as_ref().is_some_and(|p| source(p).cy() >= cx.ctx.h / 2.0) { (0.5, 1.0) } else { (0.5, 0.0) }
+        };
+        let slots = [(&mut self.pop, floating(&panel, false), edge_anchor(&panel)), (&mut self.sheet, floating(&panel, true), (0.5, 0.5)), (&mut self.menu, menu, (0.0, 0.0)), (&mut self.tip, tip.clone(), edge_anchor(&tip))];
         for (slot, want, anchor) in slots {
             match (slot.as_mut(), want) {
                 (Some(s), Some(p)) => {
                     let r = rect_of(&p);
-                    let jump = matches!(p.what, What::Menu(_)) && s.what != p.what;
+                    let changed_edge = s.glass.anchor() != anchor;
+                    if changed_edge { s.glass.set_anchor(anchor.0, anchor.1)?; }
+                    let jump = changed_edge || matches!(p.what, What::Menu(_)) && s.what != p.what;
                     s.update(&cx, &p.what, r, dirty, if jump { None } else { motion.follow().filter(|_| s.what == p.what).or(motion.panel()) })?;
                 }
                 (None, Some(p)) => {
@@ -447,7 +458,7 @@ impl Overlay {
                     let at = match &p.what {
                         What::Menu(_) => (p.from.x, p.from.y),
                         _ if anchor == (0.5, 0.5) => (r.cx(), r.cy()),
-                        _ => (p.from.cx(), if bottom { r.bottom() } else { r.y }),
+                        _ => (source(&p).cx(), if anchor.1 == 1.0 { r.bottom() } else { r.y }),
                     };
                     let time = if p.what == What::Switcher { motion.popover().mul_f32(0.6) } else { motion.popover() };
                     s.glass.pop_in((at.0 * self.scale, at.1 * self.scale), time)?;

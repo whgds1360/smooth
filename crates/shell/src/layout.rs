@@ -118,6 +118,17 @@ fn edge_row(st: &State, sh: &Shared, ctx: &mut Ctx, grown: Option<(Island, (f32,
     placed.into_iter().map(place).collect()
 }
 
+/// Keep both rows reachable even when a panel would otherwise fill the screen.
+pub fn popover(st: &State, ctx: Ctx, from: Rect, size: (f32, f32)) -> Rect {
+    let below = from.cy() < ctx.h / 2.0;
+    let opposite = if below { Edge::Bottom } else { Edge::Top };
+    let limit = if st.cfg.bar.occupied(opposite) { MARGIN + bar::PILL_H + 10.0 } else { MARGIN };
+    let space = if below { ctx.h - from.bottom() } else { from.y };
+    let h = size.1.min((space - 10.0 - limit).max(1.0));
+    let w = size.0.min(ctx.w - 2.0 * MARGIN);
+    above(st, ctx, from, (w, h), 10.0)
+}
+
 /// A panel of size `s` that floats next to `from`, away from the edge.
 pub fn above(_st: &State, ctx: Ctx, from: Rect, s: (f32, f32), gap: f32) -> Rect {
     let x = (from.cx() - s.0 / 2.0).clamp(MARGIN, (ctx.w - s.0 - MARGIN).max(MARGIN));
@@ -149,6 +160,31 @@ mod tests {
     fn shared() -> Shared {
         Gfx::fonts().unwrap()
     }
+    #[test]
+    fn popovers_follow_their_own_row_and_leave_the_other_free() {
+        use crate::state::{Quick, What};
+        use crate::{overlay, views};
+        let sh = shared();
+        for edge in [Edge::Top, Edge::Bottom] {
+            let (mut ctx, mut st) = screen(1366.0, 768.0);
+            st.cfg.bar.edges.insert(Island::Status, edge);
+            st.cfg.bar.edges.insert(Island::Apps, if edge == Edge::Top { Edge::Bottom } else { Edge::Top });
+            let row = islands(&st, &sh, &mut ctx, None);
+            let status = row.iter().find(|p| p.0 == Island::Status).unwrap().1;
+            let apps = row.iter().find(|p| p.0 == Island::Apps).unwrap().1;
+            let quick = [Quick::Main, Quick::Wifi, Quick::Bluetooth, Quick::Sound, Quick::Power, Quick::EditTiles];
+            for what in quick.map(What::Quick).into_iter().chain([What::Home, What::Weather, What::Clips, What::Shot]) {
+                assert_eq!(overlay::anchor_island(&what), Some(Island::Status));
+                let r = popover(&st, ctx, status, views::size(&st, &sh, ctx, &what));
+                if edge == Edge::Top {
+                    assert!(r.y >= status.bottom() + 10.0 && r.bottom() < apps.y);
+                } else {
+                    assert!(r.bottom() <= status.y - 10.0 && r.y > apps.bottom());
+                }
+            }
+        }
+    }
+
     #[test]
     fn start_wraps_and_stays_clear_of_both_edges() {
         let (ctx, mut st) = screen(1366.0, 768.0);
