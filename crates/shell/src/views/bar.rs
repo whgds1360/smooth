@@ -55,7 +55,13 @@ impl<'a, 'p> Flow<'_, 'a, 'p> {
     }
 }
 
+// Short-lived messages occupy the clock slot, never a separate island.
+fn content(st: &State, i: Island) -> Island {
+    if i == Island::Status && matches!(st.pill(), Pill::Toast | Pill::Shot | Pill::Volume | Pill::Code) { Island::Pill } else { i }
+}
+
 pub fn size(st: &State, sh: &Shared, ctx: Ctx, i: Island) -> (f32, f32) {
+    let i = content(st, i);
     let h = if i == Island::Pill { pill_height(st) } else { H };
     let mut f = Flow { ui: None, sh, c: st.pal, x: 0.0, h };
     island(&mut f, st, ctx, i);
@@ -69,6 +75,7 @@ fn pill_height(st: &State) -> f32 {
 }
 pub fn draw(ui: &mut Ui, i: Island) {
     let (st, ctx, c, h) = (ui.st, ui.ctx, ui.c, ui.p.area().h);
+    let i = content(st, i);
     let sh = ui.p.shared();
     if let Some(whole) = whole(st, i) {
         let a = ui.p.area();
@@ -296,8 +303,24 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
             });
             let now = smooth_core::i18n::long_date(day) + ", " + &st.clock(minutes(st.now));
             chunk(f, tr("Home"), now, Act::Toggle(What::Home), &mut |f| {
-                f.text(&format!("{} {}", weekday_short(day.weekday()), day.d), 13.0, 400, c.dim);
-                f.gap(7.0);
+                if let Some(t) = st.track.as_ref().filter(|_| st.cfg.bar.show_cover) {
+                    f.add(30.0, |ui, r| {
+                        let cover = r.center(30.0, 30.0);
+                        match &st.cover {
+                            Some(k) => ui.p.image(&k.1, cover, 9.0, 1.0),
+                            None => ui.picture(&IconRef::App(t.app.clone()), cover),
+                        }
+                        if t.playing {
+                            ui.p.fill(cover.center(30.0, 14.0), 3.0, Color::BLACK.alpha(0.65));
+                            ui.out.wave = Some((cover.center(22.0, 12.0), music_color(st)));
+                        }
+                    });
+                    f.gap(8.0);
+                }
+                if st.cfg.bar.show_date {
+                    f.text(&format!("{} {}", weekday_short(day.weekday()), day.d), 13.0, 400, c.dim);
+                    f.gap(7.0);
+                }
                 f.sized(&st.clock(minutes(st.now)), &st.clock(20 * 60), 13.5, 600, c.text);
             });
             f.gap(6.0);

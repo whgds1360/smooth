@@ -75,7 +75,7 @@ pub fn topics(w: &What) -> u32 {
     match w {
         What::Island(I::Pill) => PILL | MEDIA | TIMER | NOTES | ICONS | AGENDA | CLOCK | SOUND | LISTS,
         What::Island(I::Tray | I::Settings) => VIEW,
-        What::Island(I::Status) => CLOCK | NET | SOUND | POWER | WEATHER | PRIVACY,
+        What::Island(I::Status) => CLOCK | NET | SOUND | POWER | WEATHER | PRIVACY | PILL | MEDIA | TIMER | NOTES | ICONS | AGENDA | LISTS | VIEW,
         What::Island(I::Apps) | What::Widget(I::Apps) => APPS | ICONS,
         What::Island(I::Memory | I::Cpu | I::Disk | I::Network) => STATS,
         What::Widget(I::Memory | I::Cpu | I::Disk | I::Network) => STATS | ICONS,
@@ -131,7 +131,7 @@ pub fn change(old: &Key, new: &Key) -> Change {
 pub fn key(st: &State, w: &What) -> Key {
     use smooth_core::config::Island as I;
     let (shell, content) = match w {
-        What::Island(I::Pill) => (
+        What::Island(I::Pill | I::Status) => (
             match st.pill() {
                 Pill::Media => format!("m{}", st.track.as_ref().map_or("", |t| t.title.as_str())),
                 Pill::Shot => format!("s{}", st.shot.map_or(0, |s| s.id)),

@@ -138,7 +138,7 @@ pub enum Island {
 
 impl Island {
     pub const ALL: &'static [Island] =
-        &[Island::Tray, Island::Status, Island::Pill, Island::Apps, Island::Memory, Island::Cpu, Island::Disk, Island::Network, Island::Ai, Island::Github, Island::ScreenTime, Island::Wallpaper, Island::Settings];
+        &[Island::Tray, Island::Status, Island::Apps, Island::Memory, Island::Cpu, Island::Disk, Island::Network, Island::Ai, Island::Github, Island::ScreenTime, Island::Wallpaper, Island::Settings];
     /// The pill and the apps are the bar itself; the rest can be switched off.
     pub fn fixed(self) -> bool {
         matches!(self, Island::Pill | Island::Apps | Island::Status)
@@ -218,7 +218,8 @@ pub struct Bar {
     pub order: Vec<Island>,
     pub tray_size: Size,
     pub hidden_tiles: Vec<QuickTile>,
-    pub hide_pill: bool,
+    pub show_date: bool,
+    pub show_cover: bool,
     pub alignment: BTreeMap<Island, BarAlign>,
     pub all_screens: bool,
     pub hide: Hide,
@@ -363,7 +364,7 @@ impl Bar {
     }
 
     pub fn occupied(&self, edge: Edge) -> bool {
-        self.order.iter().any(|&i| !(self.hide_pill && i == Island::Pill) && self.edge_of(i) == edge)
+        self.order.iter().any(|&i| self.edge_of(i) == edge)
     }
 
     /// A bar that can slide away always floats over the work area.
@@ -374,7 +375,7 @@ impl Bar {
     /// Keep a hidden pill in its slot when two visible neighbours trade places.
     pub fn neighbour(&self, island: Island, earlier: bool) -> Option<Island> {
         let at = self.order.iter().position(|i| *i == island)?;
-        let same = |i: &&Island| (!self.hide_pill || **i != Island::Pill) && self.edge_of(**i) == self.edge_of(island) && self.align(**i) == self.align(island);
+        let same = |i: &&Island| self.edge_of(**i) == self.edge_of(island) && self.align(**i) == self.align(island);
         if earlier {
             self.order[..at].iter().rev().find(same).copied()
         } else {
@@ -410,9 +411,10 @@ impl Default for Bar {
             rounded_tiles: true,
             tray_size: Size::Normal,
             hidden_tiles: vec![],
-            hide_pill: false,
+            show_date: true,
+            show_cover: true,
             alignment: BTreeMap::new(),
-            order: vec![Disk, Memory, Cpu, Status, Pill, Apps, Ai],
+            order: vec![Disk, Memory, Cpu, Status, Apps, Ai],
             all_screens: true,
             hide: Hide::Never,
             reserve_space: true,
@@ -513,8 +515,10 @@ impl Config {
         self.bar.grid_columns = self.bar.grid_columns.clamp(1, 9);
         self.bar.grid_rows = self.bar.grid_rows.clamp(1, 9);
         let mut seen = std::collections::HashSet::new();
-        self.bar.order.retain(|i| seen.insert(*i));
-        for (must, at) in [(Island::Pill, self.bar.order.len() / 2), (Island::Status, 0), (Island::Apps, usize::MAX)] {
+        self.bar.order.retain(|i| *i != Island::Pill && seen.insert(*i));
+        self.bar.edges.remove(&Island::Pill);
+        self.bar.alignment.remove(&Island::Pill);
+        for (must, at) in [(Island::Status, 0), (Island::Apps, usize::MAX)] {
             if !self.bar.order.contains(&must) {
                 self.bar.order.insert(at.min(self.bar.order.len()), must);
             }
@@ -546,6 +550,20 @@ impl Config {
 #[cfg(test)]
 mod tests {
     #[test]
+    fn old_pill_settings_preserve_the_clock_position() {
+        let mut old = Config::default();
+        old.bar.order = vec![Island::Apps, Island::Pill, Island::Status];
+        old.bar.edges.insert(Island::Status, Edge::Top);
+        old.bar.alignment.insert(Island::Pill, BarAlign::Left);
+        let saved = toml::to_string_pretty(&old).unwrap();
+        let new = Config::parse(&saved);
+        assert_eq!(new.bar.order, [Island::Apps, Island::Status]);
+        assert_eq!(new.bar.edge_of(Island::Status), Edge::Top);
+        assert!(!new.bar.alignment.contains_key(&Island::Pill));
+        assert!(new.bar.show_date && new.bar.show_cover);
+    }
+
+    #[test]
     fn start_uses_apps_bounds() {
         for (align, slot, x) in [(StartAlign::Left, 0, 100.0), (StartAlign::Center, 4, 160.0), (StartAlign::Right, 8, 220.0)] {
             assert_eq!(align.slot(8), slot);
@@ -571,7 +589,6 @@ mod tests {
         use Island::*;
         let mut b = Bar::default();
         b.order = vec![Status, Pill, Apps];
-        b.hide_pill = true;
         b.alignment.insert(Pill, BarAlign::Right);
         b.drop_row(Pill, Edge::Top, None, false);
         b.drop_row(Apps, Edge::Top, Some(Pill), true);
@@ -581,7 +598,7 @@ mod tests {
         assert_eq!(b.align(Pill), BarAlign::Right);
         assert_eq!(b.edge_of(Apps), Edge::Top);
         assert_eq!(b.edge_of(Status), Edge::Bottom);
-        assert!(b.hide_pill);
+
     }
 
     #[test]
@@ -589,15 +606,14 @@ mod tests {
         use Island::*;
         let mut c = Config::default();
         let b = &mut c.bar;
-        b.order = vec![Status, Apps, Pill, Tray];
-        b.hide_pill = true;
+        b.order = vec![Status, Apps, Tray];
         b.alignment.insert(Apps, BarAlign::Left);
         assert_eq!(b.neighbour(Status, true), None);
         b.move_island(Tray, true);
-        assert_eq!(b.order, [Tray, Apps, Pill, Status]);
+        assert_eq!(b.order, [Tray, Apps, Status]);
         assert_eq!(Config::parse(&toml::to_string_pretty(&c).unwrap()), c);
         c.bar.move_island(Tray, false);
-        assert_eq!(c.bar.order, [Status, Apps, Pill, Tray]);
+        assert_eq!(c.bar.order, [Status, Apps, Tray]);
     }
     #[test]
     fn round_trip() {
@@ -612,7 +628,8 @@ mod tests {
         c.bar.rounded_tiles = false;
         c.bar.tray_size = Size::Large;
         c.bar.hidden_tiles = vec![QuickTile::Focus, QuickTile::Cast];
-        c.bar.hide_pill = true;
+        c.bar.show_cover = false;
+        c.bar.show_date = false;
         c.bar.order.push(Island::Tray);
         c.bar.alignment.insert(Island::Status, BarAlign::Right);
         c.bar.icons.insert("app".into(), "C:\\x.png".into());
@@ -624,7 +641,8 @@ mod tests {
     fn one_bad_value_costs_one_value() {
         let c = Config::parse("[look]\ntint = \"lots\"\nglass = \"solid\"\n[general]\nname = \"Ola\"\nsize = \"gigantic\"\n[bar]\norder = [\"cpu\", \"cpu\"]\n");
         assert_eq!((c.look.glass, c.look.tint, c.general.name.as_str(), c.general.size), (Glass::Solid, 0.62, "Ola", Size::Normal));
-        for must in [Island::Pill, Island::Apps, Island::Status] {
+        assert!(!c.bar.order.contains(&Island::Pill));
+        for must in [Island::Apps, Island::Status] {
             assert_eq!(c.bar.order.iter().filter(|i| **i == must).count(), 1);
         }
         assert_eq!(Config::parse("not toml ["), Config::default());

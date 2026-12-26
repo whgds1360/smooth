@@ -1468,7 +1468,7 @@ impl App {
             // The card of a screenshot is the pill still, and the rest of the bar stays away.
             let shot = panel.is_some() && self.panel() == Some(&What::Shot);
             // Nor does the pill, while it is pointed at.
-            let pointed = s.side == Side::Pill && matches!(self.hover, Some((w, Slot::Bar(Island::Pill), _)) if w == s.input);
+            let pointed = s.side == Side::Pill && matches!(self.hover, Some((w, Slot::Bar(Island::Status), _)) if w == s.input);
             let scene = Scene {
                 away,
                 revealed: self.revealed.is_some_and(|(m, _)| m == id) && !full,
@@ -1486,7 +1486,7 @@ impl App {
                         What::Windows(_) => bar.edge_of(Island::Apps),
                         What::Weather | What::Quick(_) => bar.edge_of(Island::Status),
                         What::Menu(_) => if p.from.cy() < s.ctx.h * 0.5 { Edge::Top } else { Edge::Bottom },
-                        _ => bar.edge_of(Island::Pill),
+                        _ => bar.edge_of(Island::Status),
                     }
                 });
                 let preview = matches!(self.panel(), Some(What::Settings(_)));
@@ -1607,11 +1607,11 @@ impl App {
             What::Quick(Quick::Tray) => Island::Tray,
             What::Weather | What::Quick(_) => Island::Status,
             What::Windows(_) => Island::Apps,
-            _ => Island::Pill,
+            _ => Island::Status,
         };
         let from = from.or_else(|| {
             let s = self.screen(monitor)?;
-            s.island(island).or_else(|| s.island(Island::Pill))
+            s.island(island).or_else(|| s.island(Island::Status))
         });
         let fresh = self.panel() != Some(&what);
         let was = std::mem::take(&mut self.soft);

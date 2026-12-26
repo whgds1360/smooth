@@ -39,6 +39,10 @@ pub fn run(args: &[String]) -> Result<()> {
         let gfx = Gfx::new()?;
         let scale: f32 = val("scale").and_then(|s| s.parse().ok()).unwrap_or(1.0);
         let mut st = demo(!has("light"), val("wall"), val("accent").and_then(Color::parse));
+        st.cfg.bar.show_date = !has("no-date");
+        if has("paused") {
+            if let Some(t) = &mut st.track { t.playing = false; }
+        }
         if let Some(style @ ("square" | "rounded")) = val("tiles") {
             st.cfg.bar.start_grid = smooth_core::config::StartGrid::Manual;
             st.drafts.insert(Field::GridColumns, TextBox::new("3"));
@@ -152,6 +156,10 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
         "switcher" => What::Switcher,
         "windows" => What::Windows("Notes".into()),
         "carried" => What::Carried(61),
+        "status" => {
+            st.code = None;
+            What::Island(Island::Status)
+        }
         "tray" => What::Quick(Quick::Tray),
         "quick" => What::Quick(Quick::Main),
         "quick-edit" => What::Quick(Quick::EditTiles),
@@ -374,7 +382,9 @@ pub fn view(p: &mut Painter, st: &State, ctx: Ctx, w: &What, r: Rect) -> Out {
         if let Some((r, c)) = out.wave {
             for i in 0..5 {
                 let h = r.h * [0.45, 0.8, 1.0, 0.6, 0.3][i];
-                p.fill(rect(r.x + i as f32 * 5.6, r.cy() - h / 2.0, 3.4, h), 1.7, c);
+                let step = r.w / 5.0;
+                let width = step * 0.62;
+                p.fill(rect(r.x + (i as f32 + 0.5) * step - width / 2.0, r.cy() - h / 2.0, width, h), width / 2.0, c);
             }
         }
         if let Some((r, t, s)) = &out.marquee {
@@ -445,7 +455,7 @@ fn demo(dark: bool, wall: Option<&str>, accent: Option<Color>) -> State {
     let mut cfg = Config::default();
     cfg.general.name = "Ada".into();
     cfg.look.transparent_explorer = true;
-    cfg.bar.order = vec![Island::Wallpaper, Island::Github, Island::Cpu, Island::Memory, Island::Status, Island::Pill, Island::Apps, Island::Ai, Island::Disk];
+    cfg.bar.order = vec![Island::Wallpaper, Island::Github, Island::Cpu, Island::Memory, Island::Status, Island::Apps, Island::Ai, Island::Disk];
     cfg.weather.town = Some(Town { name: "Kraków".into(), region: "Małopolskie, Polska".into(), lat: 50.0, lon: 20.0 });
     cfg.feeds.github = "ada".into();
     cfg.bar.hidden_apps = vec!["Hidden".into()];

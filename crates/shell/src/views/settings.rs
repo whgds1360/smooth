@@ -271,8 +271,7 @@ fn alignment(l: &mut List, expanded: bool) {
                 let y = if t.after { row.bottom() } else { row.y };
                 l.ui.p.fill(rect(row.x, y - 1.0, row.w, 2.0), 1.0, c.accent);
             }
-            let mut name = island_name(i).to_string();
-            if i == Island::Pill && bar.hide_pill { name.push_str(&format!(" ({})", tr("Hidden").to_lowercase())); }
+            let name = island_name(i);
             let mut q = r.inset(10.0, 4.5);
             let buttons = q.cut_right((q.w * 0.63).min(364.0));
             let spot = l.ui.spot(q, &name, 10.0, Act::None);
@@ -281,10 +280,10 @@ fn alignment(l: &mut List, expanded: bool) {
                 for y in [-5.0, 0.0, 5.0] { l.ui.p.circle(q.x + x, q.cy() + y, 1.4, c.dim); }
             }
             q.cut_left(24.0);
-            l.ui.text(&name, q, 13.0, 400, if i == Island::Pill && bar.hide_pill { c.faint } else { c.text });
+            l.ui.text(name, q, 13.0, 400, c.text);
             let start = l.ui.out.spots.len();
             l.ui.segments(buttons, &choices(Some(i)));
-            for spot in &mut l.ui.out.spots[start..] { spot.detail = name.clone(); }
+            for spot in &mut l.ui.out.spots[start..] { spot.detail = name.to_string(); }
         }
     }
 }
@@ -362,25 +361,23 @@ fn rows(l: &mut List, p: Page) {
                 let title = island_name(i);
                 let page = match i {
                     Island::Status => Page::Feeds,
-                    Island::Pill => Page::Home,
                     Island::Ai => Page::Ai,
                     _ => Page::Item(i),
                 };
-                if i.fixed() && i != Island::Pill {
+                if i.fixed() {
                     let label = if i == Island::Status { format!("{title} · {}", tr("Weather")) } else { title.to_string() };
                     l.link(&label, g::RIGHT, page);
                     continue;
                 }
-                let on = if i == Island::Pill { !cfg.bar.hide_pill } else { cfg.bar.order.contains(&i) };
+                let on = cfg.bar.order.contains(&i);
                 if let Some(mut r) = l.card(title, "", 120.0) {
                     let toggle = r.cut_right(76.0);
-                    if on || i == Island::Pill {
+                    if on {
                         l.ui.p.icon(g::SETTINGS, rect(r.right() - 36.0, r.y, 36.0, r.h), 16.0, l.ui.c.dim);
                         l.ui.spot(r, title, ROW_RADIUS, Act::Open(What::Settings(page)));
                     }
-                    l.ui.toggle(if on || i == Island::Pill { toggle } else { rect(r.x, r.y, r.w + toggle.w, r.h) }, ROW_PAD, ROW_RADIUS, on, title, Act::Set(Rc::new(move |c| {
-                        if i == Island::Pill { c.bar.hide_pill ^= true; }
-                        else if on { c.bar.order.retain(|x| *x != i); }
+                    l.ui.toggle(if on { toggle } else { rect(r.x, r.y, r.w + toggle.w, r.h) }, ROW_PAD, ROW_RADIUS, on, title, Act::Set(Rc::new(move |c| {
+                        if on { c.bar.order.retain(|x| *x != i); }
                         else {
                             let at = c.bar.order.iter().position(|x| i == Island::Tray && *x == Island::Status).unwrap_or(c.bar.order.len());
                             c.bar.order.insert(at, i);
@@ -430,7 +427,7 @@ fn rows(l: &mut List, p: Page) {
             l.field(tr("Add a calendar"), tr("Private .ics address from Google, Outlook or Apple"), Field::Calendar, "https://…");
             l.toggle(tr("Scroll long titles"), "", cfg.look.marquee, |c| c.look.marquee ^= true);
             l.toggle(tr("Colour from the album cover"), "", cfg.look.album_colour, |c| c.look.album_colour ^= true);
-            l.section(tr("What the pill opens"));
+            l.section(tr("Home panel"));
             l.toggle(tr("Music"), "", cfg.home.media, |c| c.home.media ^= true);
             l.toggle(tr("Timer and focus"), "", cfg.home.timer, |c| c.home.timer ^= true);
             l.toggle(tr("Stash"), tr("Remembers what you copied"), cfg.home.stash, |c| c.home.stash ^= true);
@@ -600,6 +597,9 @@ fn rows(l: &mut List, p: Page) {
             l.toggle(tr("Tell me about my limits"), tr("When one is nearly used up, and when it is back"), cfg.ai.warn, |c| c.ai.warn ^= true);
         }
         Page::Feeds => {
+            l.toggle(tr("Show date"), "", cfg.bar.show_date, |c| c.bar.show_date ^= true);
+            l.toggle(tr("Show album cover"), "", cfg.bar.show_cover, |c| c.bar.show_cover ^= true);
+            l.link(tr("Home panel"), g::RIGHT, Page::Home);
             l.pick(tr("Clock"), "", picks!(cfg.general.clock, general.clock; tr("Automatic") => Clock::Auto, "24 h" => Clock::H24, "12 h" => Clock::H12));
             l.toggle(tr("Week starts on Monday"), "", cfg.general.week_starts_monday, |c| c.general.week_starts_monday ^= true);
             l.section(tr("Weather"));

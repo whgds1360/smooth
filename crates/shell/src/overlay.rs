@@ -47,7 +47,7 @@ pub struct Cargo {
 /// Which island a panel grows out of, if it does.
 pub fn grows_from(w: &What) -> Option<Island> {
     match w {
-        What::Home | What::Start | What::Code | What::Clips | What::Shot | What::Update => Some(Island::Pill),
+        What::Home | What::Start | What::Code | What::Clips | What::Shot | What::Update => Some(Island::Status),
         What::Quick(Quick::Tray) => None,
         What::Quick(_) => Some(Island::Status),
         _ => None,
@@ -94,7 +94,7 @@ impl Side {
         };
         if scene.used { return Side::Here; }
         let hidden = Island::ALL.iter().copied()
-            .filter(|&i| bar.edge_of(i) == edge && !(scene.news && i == Island::Pill))
+            .filter(|&i| bar.edge_of(i) == edge && !(scene.news && i == Island::Status))
             .fold(0u32, |bits, i| bits | (1 << i as u32));
         Side::Partial { edge, hidden }
     }
@@ -119,7 +119,7 @@ impl Side {
         match self {
             Side::Here => true,
             Side::Partial { hidden, .. } => hidden & (1 << i as u32) == 0,
-            Side::Pill => i == Island::Pill,
+            Side::Pill => i == Island::Status,
             Side::Panel | Side::Gone => false,
         }
     }
@@ -326,12 +326,11 @@ impl Overlay {
         let sh = self.gfx.shared.clone();
         let mine = |p: &Option<Panel>| p.clone().filter(|p| p.monitor == self.m.id);
         let (panel, menu, tip) = (mine(&shown.panel), mine(&shown.menu), mine(&shown.picker).or_else(|| mine(&shown.tip)));
-        let preview = st.cfg.bar.hide_pill && matches!(shown.panel.as_ref().map(|p| &p.what), Some(What::Settings(_)));
         let origin = |w: &What| if *w == What::Start && st.cfg.bar.order.contains(&Island::Apps) { None } else { grows_from(w) };
         let grown = panel.as_ref().and_then(|p| Some((origin(&p.what)?, views::size(st, &sh, self.ctx, &p.what))));
-        let mut places = layout::split(st, &sh, &mut self.ctx, grown, preview);
+        let mut places = layout::islands(st, &sh, &mut self.ctx, grown);
         if self.alone {
-            if let Some(p) = places.iter_mut().find(|p| p.0 == Island::Pill) {
+            if let Some(p) = places.iter_mut().find(|p| p.0 == Island::Status) {
                 p.1.x = ((self.ctx.w - p.1.w) / 2.0).round();
             }
         }
@@ -389,12 +388,6 @@ impl Overlay {
                     self.carriers.push((*i, c));
                     self.bar.push((*i, s));
                 }
-            }
-        }
-        if let Some((_, pill)) = self.bar.iter().find(|(i, _)| *i == Island::Pill) {
-            if preview || pill.glass.root.Opacity()? == 0.45 {
-                pill.glass.root.StopAnimation(h!("Opacity"))?;
-                pill.glass.root.SetOpacity(if preview { 0.45 } else { 1.0 })?;
             }
         }
         for (i, s) in old {
@@ -728,9 +721,9 @@ impl Overlay {
         if was == side {
             return;
         }
-        if side.shows(Island::Pill) {
+        if side.shows(Island::Status) {
             let alone = side == Side::Pill;
-            self.unseen |= !was.shows(Island::Pill) && self.alone != alone;
+            self.unseen |= !was.shows(Island::Status) && self.alone != alone;
             self.alone = alone;
         }
         let time = self.carry(st, motion, from, |i| Some(side.shows(i)).filter(|on| *on != was.shows(i)));
@@ -823,7 +816,7 @@ impl Overlay {
         let (b, at) = (&f.picture, f.at);
         let time = motion.flight();
         let k = self.scale;
-        let pill = self.surface(Slot::Bar(Island::Pill)).filter(|s| !time.is_zero() && self.side.shows(Island::Pill) && matches!(s.what, What::Island(_)))?.rect;
+        let pill = self.surface(Slot::Bar(Island::Status)).filter(|s| !time.is_zero() && self.side.shows(Island::Status) && matches!(s.what, What::Island(_)))?.rect;
         let to = px(views::bar::shot_place(st)?.offset(pill.x, pill.y), k);
         // As large as the pointer can hold, and all of it on the screen.
         let w = (f.width * k).min(self.m.w as f32 / 3.0);
@@ -984,6 +977,6 @@ mod tests {
         assert_eq!(Side::of(Scene { used: true, news: true, ..away }), Side::Here);
         assert_eq!(Side::of(Scene { news: true, middle: true, ..away }), Side::Pill);
         assert_eq!(Side::of(Scene { middle: true, ..away }), Side::Panel);
-        assert!(Side::Pill.shows(Island::Pill) && !Side::Pill.shows(Island::Apps));
+        assert!(Side::Pill.shows(Island::Status) && !Side::Pill.shows(Island::Apps));
     }
 }

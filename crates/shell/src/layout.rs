@@ -53,28 +53,20 @@ fn arrange(items: &[Item<Island>], bar: &Bar, width: f32) -> Vec<Placed<Island>>
 /// Places in units of the interface, on a screen of `w`×`h` such units. Fills in `ctx.apps`.
 /// `grown`: an island that has turned into a panel of that size; the others make room for it.
 pub fn islands(st: &State, sh: &Shared, ctx: &mut Ctx, grown: Option<(Island, (f32, f32))>) -> Vec<(Island, Rect)> {
-    split(st, sh, ctx, grown, false)
-}
-
-pub fn split(st: &State, sh: &Shared, ctx: &mut Ctx, grown: Option<(Island, (f32, f32))>, preview: bool) -> Vec<(Island, Rect)> {
     let mut result = Vec::new();
     for edge in Edge::ALL.iter().copied() {
         let order: Vec<_> = st.cfg.bar.order.iter().copied().filter(|&i| st.cfg.bar.edge_of(i) == edge).collect();
         if order.is_empty() { continue; }
         let mut local = *ctx;
-        result.extend(edge_row(st, sh, &mut local, grown.filter(|(i, _)| order.contains(i)), &order, edge, preview));
+        result.extend(edge_row(st, sh, &mut local, grown.filter(|(i, _)| order.contains(i)), &order, edge));
         if order.contains(&Island::Apps) { ctx.apps = local.apps; }
     }
     result
 }
 
-fn edge_row(st: &State, sh: &Shared, ctx: &mut Ctx, grown: Option<(Island, (f32, f32))>, order: &[Island], edge: Edge, preview: bool) -> Vec<(Island, Rect)> {
-    let mid = order.iter().position(|i| *i == Island::Pill).unwrap_or(0);
+fn edge_row(st: &State, sh: &Shared, ctx: &mut Ctx, grown: Option<(Island, (f32, f32))>, order: &[Island], edge: Edge) -> Vec<(Island, Rect)> {
+    let mid = order.iter().position(|i| *i == Island::Status).unwrap_or(0);
     let mut items: Vec<_> = order.iter().map(|i| Item { kind: *i, w: if *i == Island::Apps { 0.0 } else { bar::size(st, sh, *ctx, *i).0 } }).collect();
-    // A hidden pill still anchors Start and the other panels opened by a key.
-    if !preview && st.cfg.bar.hide_pill && !matches!(grown, Some((Island::Pill, _))) {
-        items.retain(|i| i.kind != Island::Pill);
-    }
     // The apps take what the others leave.
     let n = st.tasks.len();
     while order.contains(&Island::Apps) {
@@ -91,7 +83,7 @@ fn edge_row(st: &State, sh: &Shared, ctx: &mut Ctx, grown: Option<(Island, (f32,
         if ctx.apps >= n.min(4) && room >= least {
             break;
         }
-        // Too tight: apps matter more than the widgets, and those furthest from the pill go first.
+        // Too tight: apps matter more than the widgets, and those furthest from the clock go first.
         let far = |i: &Item<Island>| order.iter().position(|o| *o == i.kind).unwrap_or(mid).abs_diff(mid);
         let Some(out) = items.iter().filter(|i| !i.kind.fixed() && i.kind != Island::Tray).max_by_key(|i| far(i)).map(|i| i.kind) else { break };
         items.retain(|i| i.kind != out);
@@ -101,8 +93,8 @@ fn edge_row(st: &State, sh: &Shared, ctx: &mut Ctx, grown: Option<(Island, (f32,
     }
     let mut placed = arrange(&items, &st.cfg.bar, ctx.w);
     if let Some((i, s)) = grown {
-        // A panel stays over its island, and one from the side opens away from the pill.
-        let mid = placed.iter().position(|p| p.kind == Island::Pill).unwrap_or(0);
+        // A panel stays over its island, and one from the side opens away from the clock.
+        let mid = placed.iter().position(|p| p.kind == Island::Status).unwrap_or(0);
         let at = placed.iter().position(|p| p.kind == i).unwrap_or(mid);
         let hold = match at.cmp(&mid) {
             Ordering::Less => 1.0,
@@ -114,10 +106,10 @@ fn edge_row(st: &State, sh: &Shared, ctx: &mut Ctx, grown: Option<(Island, (f32,
     let bottom = edge == Edge::Bottom;
     let line = if bottom { ctx.h - MARGIN - bar::PILL_H / 2.0 } else { MARGIN + bar::PILL_H / 2.0 };
     let place = |p: Placed<Island>| {
-        let rest = if p.kind == Island::Pill { bar::PILL_H } else { bar::H };
+        let rest = bar::H;
         let h = match grown {
             Some((i, s)) if i == p.kind => s.1,
-            _ if p.kind == Island::Pill => bar::size(st, sh, *ctx, Island::Pill).1,
+            _ if p.kind == Island::Status => bar::size(st, sh, *ctx, Island::Status).1,
             _ => bar::H,
         };
         // Panels grow away from the edge.
@@ -181,10 +173,10 @@ mod tests {
     fn neighbours_make_room_for_an_open_panel() {
         let sh = shared();
         for (w, h) in [(1920.0, 1080.0), (2560.0, 1440.0), (1366.0, 768.0), (1080.0, 1920.0)] {
-            for grown in [None, Some((Island::Pill, (456.0, 700.0))), Some((Island::Status, (384.0, 500.0)))] {
+            for grown in [None, Some((Island::Status, (456.0, 700.0))), Some((Island::Status, (384.0, 500.0)))] {
                 let (mut ctx, st) = screen(w, h);
                 let v = islands(&st, &sh, &mut ctx, grown);
-                assert!(v.iter().any(|i| i.0 == Island::Pill));
+                assert!(v.iter().any(|i| i.0 == Island::Status));
                 if let Some((i, s)) = grown {
                     let r = v.iter().find(|x| x.0 == i).unwrap().1;
                     assert_eq!((r.w, r.h), s);
@@ -196,30 +188,27 @@ mod tests {
         }
     }
     #[test]
-    fn split_edges_preview_and_restore_hidden_pill() {
+    fn unified_status_keeps_its_edge_and_opens_home() {
         let (mut ctx, mut st) = screen(1280.0, 720.0);
         let sh = shared();
-        st.cfg.bar.hide_pill = true;
-        st.cfg.bar.edges.insert(Island::Pill, Edge::Top);
-        assert!(!st.cfg.bar.occupied(Edge::Top));
-        let preview = split(&st, &sh, &mut ctx, None, true);
-        assert!(preview.iter().any(|(i, r)| *i == Island::Pill && r.y < STRIP));
-        assert!(preview.iter().any(|(i, r)| *i == Island::Apps && r.y > 600.0));
-        assert!(!split(&st, &sh, &mut ctx, None, false).iter().any(|p| p.0 == Island::Pill));
-        st.cfg.bar.edges.insert(Island::Apps, Edge::Top);
-        assert!(Edge::ALL.iter().all(|&e| st.cfg.bar.occupied(e)));
+        st.cfg.bar.edges.insert(Island::Status, Edge::Top);
         let row = islands(&st, &sh, &mut ctx, None);
-        let apps = row.iter().find(|p| p.0 == Island::Apps).unwrap().1;
-        assert!(above(&st, ctx, apps, (400.0, 350.0), 10.0).y >= apps.bottom());
+        assert!(row.iter().any(|(i, r)| *i == Island::Status && r.y < STRIP));
+        assert!(row.iter().any(|(i, r)| *i == Island::Apps && r.y > 600.0));
+        assert!(Edge::ALL.iter().all(|&e| st.cfg.bar.occupied(e)));
+        let grown = islands(&st, &sh, &mut ctx, Some((Island::Status, (456.0, 500.0))));
+        assert!(grown.iter().any(|(i,r)| *i == Island::Status && r.h == 500.0 && r.y < STRIP));
     }
 
     #[test]
-    fn a_hidden_pill_can_still_open_start() {
+    fn date_can_be_hidden_without_removing_clock() {
+        let (ctx, mut st) = screen(1366.0, 768.0);
         let sh = shared();
-        let (mut ctx, mut st) = screen(1366.0, 768.0);
-        st.cfg.bar.hide_pill = true;
-        assert!(!islands(&st, &sh, &mut ctx, None).iter().any(|p| p.0 == Island::Pill));
-        assert!(islands(&st, &sh, &mut ctx, Some((Island::Pill, (456.0, 500.0)))).iter().any(|p| p.0 == Island::Pill));
+        let width = bar::size(&st, &sh, ctx, Island::Status).0;
+        st.cfg.bar.show_date = false;
+        let compact = bar::size(&st, &sh, ctx, Island::Status).0;
+        assert!(compact > 0.0 && compact < width);
+        assert!(!st.cfg.bar.order.contains(&Island::Pill));
     }
     #[test]
     fn alignment_keeps_the_clock_at_the_edge() {
@@ -244,7 +233,7 @@ mod tests {
         for w in [1920.0, 1366.0, 1080.0, 800.0] {
             let mut ctx = screen(w, 900.0).0;
             let v = islands(&st, &sh, &mut ctx, None);
-            for must in [Island::Pill, Island::Status, Island::Apps] {
+            for must in [Island::Status, Island::Apps] {
                 assert!(v.iter().any(|i| i.0 == must), "{must:?} on {w}");
             }
             let (first, last) = (v[0].1, v[v.len() - 1].1);
