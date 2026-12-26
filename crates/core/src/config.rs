@@ -15,6 +15,20 @@ macro_rules! choice {
     };
 }
 
+choice!(StartGrid { Auto, Three, Four, Five, Six });
+
+impl StartGrid {
+    pub fn fixed(self) -> Option<usize> {
+        match self {
+            Self::Auto => None,
+            Self::Three => Some(3),
+            Self::Four => Some(4),
+            Self::Five => Some(5),
+            Self::Six => Some(6),
+        }
+    }
+}
+
 choice!(StartAlign { Left, Center, Right });
 
 impl StartAlign {
@@ -195,6 +209,7 @@ pub struct Bar {
     pub edges: BTreeMap<Island, Edge>,
     pub start_align: StartAlign,
     pub center_start: bool,
+    pub start_grid: StartGrid,
     pub order: Vec<Island>,
     pub tray_size: Size,
     pub hidden_tiles: Vec<QuickTile>,
@@ -383,6 +398,7 @@ impl Default for Bar {
             edges: BTreeMap::new(),
             start_align: StartAlign::Left,
             center_start: false,
+            start_grid: StartGrid::Auto,
             tray_size: Size::Normal,
             hidden_tiles: vec![],
             hide_pill: false,
@@ -574,6 +590,7 @@ mod tests {
         c.bar.edges.insert(Island::Apps, Edge::Top);
         c.bar.start_align = StartAlign::Right;
         c.bar.center_start = true;
+        c.bar.start_grid = StartGrid::Five;
         c.bar.tray_size = Size::Large;
         c.bar.hidden_tiles = vec![QuickTile::Focus, QuickTile::Cast];
         c.bar.hide_pill = true;

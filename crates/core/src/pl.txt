@@ -498,6 +498,7 @@ Lower row = Na dole
 Drop an island here = Przeciągnij wyspę tutaj
 Drag rows between lists or reorder them using the handle. = Przeciągaj wiersze za uchwyt, aby zmienić kolejność lub przenieść je między listami.
 Windows icon position = Położenie ikony Windows
+Tile grid = Siatka kafelków
 Spread shares the free space between islands. = Rozłożenie dzieli wolne miejsce między wyspy.
 Left = Z lewej
 Center = Środek

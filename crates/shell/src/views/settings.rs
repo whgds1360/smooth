@@ -447,6 +447,11 @@ fn rows(l: &mut List, p: Page) {
                 picks!(cfg.bar.start_align, bar.start_align; tr("Left") => StartAlign::Left, tr("Center") => StartAlign::Center, tr("Right") => StartAlign::Right),
             );
             l.toggle(tr("Center Start on the Windows icon"), "", cfg.bar.center_start, |c| c.bar.center_start ^= true);
+            l.pick(
+                tr("Tile grid"),
+                "",
+                picks!(cfg.bar.start_grid, bar.start_grid; tr("Automatic") => StartGrid::Auto, "3×3" => StartGrid::Three, "4×3" => StartGrid::Four, "5×3" => StartGrid::Five, "6×3" => StartGrid::Six),
+            );
             l.section(tr("Search"));
             l.pick(
                 tr("Search the web with"),

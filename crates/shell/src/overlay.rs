@@ -417,7 +417,7 @@ impl Overlay {
                 w if in_the_middle(w) => layout::middle(cx.ctx, s),
                 What::Start => {
                     let mut anchor = places.iter().find(|(i, _)| *i == Island::Apps).map_or(p.from, |(_, r)| *r);
-                    let s = views::start::fit(st, cx.ctx, anchor.w);
+                    let s = views::start::fit(st, &sh, cx.ctx, anchor.w);
                     let bar = &st.cfg.bar;
                     anchor.x = if bar.center_start {
                         let inset = 5.0 + views::bar::SLOT / 2.0;

@@ -161,11 +161,14 @@ mod tests {
     fn start_wraps_and_stays_clear_of_both_edges() {
         let (ctx, mut st) = screen(1366.0, 768.0);
         st.cfg.bar.start_pins = Some(vec!["app".into(); 6]);
-        let fit = |w| crate::views::start::fit(&st, ctx, w);
+        let sh = shared();
+        let fit = |w| crate::views::start::fit(&st, &sh, ctx, w);
+        assert_eq!(fit(52.0), fit(94.0));
+        assert!(fit(52.0).0 >= 336.0);
         assert!(fit(304.0).1 > fit(640.0).1);
         for w in [52.0, 94.0, 136.0, 304.0, 640.0, 850.0] {
             let size = fit(w);
-            assert!(size.0 <= w && size.1 <= ctx.h - 90.0);
+            assert!(size.0 <= w.max(fit(52.0).0) && size.1 <= ctx.h - 90.0);
             for y in [MARGIN, ctx.h - MARGIN - bar::H] {
                 let island = rect(0.0, y, w, bar::H);
                 let menu = above(&st, ctx, island, size, 10.0);
