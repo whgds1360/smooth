@@ -606,7 +606,7 @@ impl App {
             Tick::Look => {
                 let look = &self.st.cfg.look;
                 if !self.run.trial && (look.transparent_explorer || look.transparent_console) {
-                    self.opacity.sync(&self.st.wins, look, &self.gfx.compositor, self.st.look.transparency);
+                    self.opacity.sync(look, &self.gfx.compositor, self.st.look.transparency);
                     if self.opacity.active() { self.after(Tick::GlassPosition, 32); }
                 }
                 self.look_around();
@@ -788,6 +788,9 @@ impl App {
                 }
                 self.after(Tick::Pins, 300);
                 self.after(Tick::Windows, 80);
+                if self.st.cfg.look.minimal_explorer {
+                    self.after(Tick::Folders, 80);
+                }
                 // A new taskbar knows nothing about the old one, nor about our strips.
                 self.reapply_taskbar(150);
                 for s in &mut self.screens {
@@ -958,6 +961,9 @@ impl App {
             Msg::Windows(wins::Change::Foreground) => {
                 self.check_taskbar(80);
                 self.after(Tick::Windows, 80);
+                if self.st.cfg.look.minimal_explorer {
+                    self.after(Tick::Folders, 80);
+                }
                 self.tray_foreground(false);
             }
             Msg::Windows(wins::Change::Moved) => self.after(Tick::Look, 60),
@@ -1161,7 +1167,7 @@ impl App {
         };
         self.st.pal = Palette::new(dark, accent, cfg.look.tint);
         if !self.run.trial {
-            self.accents.sync(&self.st.wins, &cfg.look, self.st.accent);
+            self.accents.sync(&cfg.look, self.st.accent, sys.transparency);
             self.after(Tick::Drives, 0);
         }
     }
@@ -1353,8 +1359,8 @@ impl App {
     pub fn windows(&mut self) {
         let list = self.lister.list();
         if !self.run.trial {
-            self.accents.sync(&list, &self.st.cfg.look, self.st.accent);
-            self.opacity.sync(&list, &self.st.cfg.look, &self.gfx.compositor, self.st.look.transparency);
+            self.accents.sync(&self.st.cfg.look, self.st.accent, self.st.look.transparency);
+            self.opacity.sync(&self.st.cfg.look, &self.gfx.compositor, self.st.look.transparency);
             if self.opacity.active() { self.after(Tick::GlassPosition, 32); }
         }
         let st = &mut self.st;

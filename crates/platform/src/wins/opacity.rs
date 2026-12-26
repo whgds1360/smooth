@@ -27,6 +27,28 @@ pub(super) fn wanted(name: &str, explorer: bool, console: bool) -> bool {
     }
 }
 
+// Terminal and Explorer can create an owned window before it has a title
+// or a taskbar button. Discover both directly, including on a later retry.
+pub(super) fn targets(explorer: bool, console: bool) -> Vec<HWND> {
+    let mut windows = Vec::new();
+    for (enabled, name) in [
+        (explorer, w!("CabinetWClass")),
+        (explorer, w!("ExploreWClass")),
+        (console, w!("ConsoleWindowClass")),
+        (console, w!("CASCADIA_HOSTING_WINDOW_CLASS")),
+    ] {
+        if !enabled { continue; }
+        let mut after = None;
+        while let Ok(h) = unsafe { FindWindowExW(None, after, name, None) } {
+            after = Some(h);
+            if unsafe { IsWindowVisible(h).as_bool() && !IsHungAppWindow(h).as_bool() } {
+                windows.push(h);
+            }
+        }
+    }
+    windows
+}
+
 struct Original {
     pid: u32,
     target: u8,
@@ -60,8 +82,10 @@ impl Original {
             if style & WS_EX_LAYERED.0 as i32 != 0 {
                 // Leave per-pixel surfaces and windows already more transparent alone.
                 GetLayeredWindowAttributes(h, Some(&mut old.key), Some(&mut old.alpha), Some(&mut old.flags)).ok()?;
+                // Keep an existing opacity and still supply its missing blur.
+                // This also handles a terminal that already uses a translucent profile.
                 if old.flags.contains(LWA_ALPHA) && old.alpha <= target {
-                    return None;
+                    return Some(old);
                 }
             } else if !layer(h, true) {
                 return None;
@@ -150,9 +174,14 @@ impl Glass {
                 // its icons, thumbnails and selection above this visual.
                 let source = CompositionEffectSourceParameter::Create(h!("behind"))?;
                 let fx = Effect::saturation(source.cast()?, 0.0);
-                let grey = c.CreateEffectFactory(&fx)?.CreateBrush()?;
-                grey.SetSourceParameter(h!("behind"), &behind)?;
-                sprite.SetBrush(&grey)?;
+                let grey = c.CreateEffectFactory(&fx).and_then(|factory| factory.CreateBrush()).and_then(|brush| {
+                    brush.SetSourceParameter(h!("behind"), &behind)?;
+                    sprite.SetBrush(&brush)
+                });
+                if grey.is_err() {
+                    // A driver can reject the colour effect but still support live blur.
+                    sprite.SetBrush(&behind)?;
+                }
             } else {
                 sprite.SetBrush(&behind)?;
             }
@@ -221,7 +250,7 @@ impl Opacity {
         self.active()
     }
 
-    pub fn sync(&mut self, list: &[Win], look: &smooth_core::config::Look, c: &Compositor, enabled: bool) {
+    pub fn sync(&mut self, look: &smooth_core::config::Look, c: &Compositor, enabled: bool) {
         let explorer = enabled && look.transparent_explorer;
         let console = enabled && look.transparent_console;
         let target = explorer_alpha(look.explorer_transparency);
@@ -245,26 +274,9 @@ impl Opacity {
         if !explorer && !console {
             return;
         }
-        // A folder window can still have an empty title or an owner when
-        // the shell sends its creation event, so it may be absent from list.
-        if explorer {
-            for name in [w!("CabinetWClass"), w!("ExploreWClass")] {
-                let mut after = None;
-                while let Ok(h) = unsafe { FindWindowExW(None, after, name, None) } {
-                    after = Some(h);
-                    if unsafe { IsWindowVisible(h).as_bool() } {
-                        self.track(h, target, c, true);
-                    }
-                }
-            }
-        }
-        if console {
-            for w in list {
-                let h = hwnd(w.hwnd);
-                if wanted(&class(h), false, true) {
-                    self.track(h, ALPHA, c, false);
-                }
-            }
+        for h in targets(explorer, console) {
+            let folder = wanted(&class(h), true, false);
+            self.track(h, if folder { target } else { ALPHA }, c, folder);
         }
     }
 
@@ -396,6 +408,21 @@ mod tests {
             let (mut key, mut alpha) = (COLORREF(0), 0);
             GetLayeredWindowAttributes(h, Some(&mut key), Some(&mut alpha), None).unwrap();
             assert_eq!((key.0, alpha), (2, 240));
+            DestroyWindow(h).unwrap();
+        }
+    }
+
+    #[test]
+    fn existing_terminal_opacity_survives_the_backdrop() {
+        unsafe {
+            let h = CreateWindowExW(WS_EX_LAYERED, w!("STATIC"), None, WS_POPUP, -30000, -30000, 80, 80, None, None, None, None).unwrap();
+            SetLayeredWindowAttributes(h, COLORREF(0), 180, LWA_ALPHA).unwrap();
+            let old = Original::apply(h, ALPHA).unwrap();
+            old.refresh(h);
+            old.restore(h);
+            let mut alpha = 0;
+            GetLayeredWindowAttributes(h, None, Some(&mut alpha), None).unwrap();
+            assert_eq!(alpha, 180);
             DestroyWindow(h).unwrap();
         }
     }

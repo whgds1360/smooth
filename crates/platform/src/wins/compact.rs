@@ -32,7 +32,7 @@ fn bounds(parent: HWND, child: HWND) -> Option<RECT> {
 fn row(header: RECT, tab: RECT, dpi: u32) -> Option<i32> {
     let px = |n: i32| (n * dpi as i32 + 48) / 96;
     // Do not touch legacy ribbons, full screen or a partial XAML flyout.
-    if dpi == 0 || header.right <= header.left || !(px(130)..=px(142)).contains(&(header.bottom - header.top))
+    if dpi == 0 || header.right <= header.left || !(px(126)..=px(148)).contains(&(header.bottom - header.top))
         || (header.left - tab.left).abs() > 2 || (header.right - tab.right).abs() > 2
         || tab.bottom <= header.bottom {
         return None;
@@ -142,14 +142,14 @@ impl CompactFolders {
         if let Some(old) = self.0.get(&key) {
             if old.clip == clip && old.applied == top && owned(bridge, std::process::id()) && clip_of(bridge) == Some(clip) {
                 if r.top == top { return true; }
-                if r.top == header.bottom && position(tab, r, top) && bounds(root, tab).is_some_and(|v| v.top == top) {
+                if r.top == old.original && position(tab, r, top) && bounds(root, tab).is_some_and(|v| v.top == top) {
                     return true;
                 }
             }
             self.0.remove(&key).unwrap().restore(root);
         }
         let Some(r) = bounds(root, tab) else { return false };
-        if r.top != header.bottom || !clip_header(bridge, clip) { return false; }
+        if (r.top - header.bottom).abs() > 1 || !clip_header(bridge, clip) { return false; }
         let layout = Layout { bridge: id(bridge), tab: id(tab), owner, clip, applied: top, original: r.top };
         if !position(tab, r, top) || !bounds(root, tab).is_some_and(|v| v.top == top) || clip_of(bridge) != Some(clip) {
             layout.restore(root);
@@ -167,8 +167,13 @@ impl CompactFolders {
                 while let Ok(root) = FindWindowExW(None, after, w!("CabinetWClass"), None) {
                     after = Some(root);
                     if !IsWindowVisible(root).as_bool() || IsIconic(root).as_bool() || IsHungAppWindow(root).as_bool() { continue; }
-                    let Some(bridge) = children(root, BRIDGE).find(|&h| IsWindowVisible(h).as_bool()) else { continue };
                     let Some(tab) = children(root, TAB).find(|&h| IsWindowVisible(h).as_bool()) else { continue };
+                    // A flyout may precede the real header in z-order.
+                    let Some(view) = bounds(root, tab) else { continue };
+                    let dpi = GetDpiForWindow(root);
+                    let Some(bridge) = children(root, BRIDGE).find(|&h| {
+                        IsWindowVisible(h).as_bool() && bounds(root, h).and_then(|r| row(r, view, dpi)).is_some()
+                    }) else { continue };
                     if self.arrange(root, bridge, tab) { keep.push(id(root)); }
                 }
             }
@@ -217,6 +222,16 @@ mod tests {
             let tab = RECT { top: header.bottom, bottom: 700, ..header };
             assert_eq!(row(header, tab, dpi), Some(expected));
             assert_eq!(row(RECT { bottom: expected, ..header }, tab, dpi), None);
+        }
+    }
+
+    #[test]
+    fn recognise_the_windows_11_header_with_and_without_frame_insets() {
+        for (inset, height) in [(2, 134), (0, 128), (2, 144)] {
+            let header = RECT { top: inset, bottom: inset + height, left: 0, right: 1123 };
+            let tab = RECT { top: header.bottom, bottom: 674, ..header };
+            assert_eq!(row(header, tab, 96), Some(header.bottom - 48));
+            assert_eq!(row(RECT { right: 500, ..header }, tab, 96), None);
         }
     }
 

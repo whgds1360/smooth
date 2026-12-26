@@ -80,14 +80,14 @@ impl Accents {
         }
     }
 
-    pub fn sync(&mut self, list: &[Win], look: &Look, wallpaper: Color) {
+    pub fn sync(&mut self, look: &Look, wallpaper: Color, transparency: bool) {
         let accent = Color::parse(&look.accent).unwrap_or(wallpaper);
         let values = colours(accent);
         // Let Windows draw the title and its text over the native backdrop.
         let explorer = [colours(explorer_colour(look, wallpaper))[0], DWMWA_COLOR_DEFAULT, DWMWA_COLOR_DEFAULT];
         let frame_colours = |h| if opacity::wanted(&class(h), true, false) { explorer } else { values };
         self.selection(look.accent_selection.then_some(values[0]));
-        self.command.sync(look.accent_console.then_some(values[0]));
+        self.command.sync(look.accent_console.then_some(values[0]), transparency && look.transparent_console);
         let wanted = |h| opacity::wanted(&class(h), look.accent_explorer, look.accent_console);
         self.frames.retain(|&id, frame| {
             let h = hwnd(id);
@@ -95,6 +95,12 @@ impl Accents {
                 return false;
             }
             if wanted(h) && frame.applied == frame_colours(h) {
+                // A new tab can reset the caption without replacing its HWND.
+                for (i, part) in PARTS.into_iter().enumerate() {
+                    if frame.before[i].is_some() && get(h, part) == Some(DWMWA_COLOR_DEFAULT) {
+                        set(h, part, frame.applied[i]);
+                    }
+                }
                 return true;
             }
             frame.restore(h);
@@ -103,9 +109,8 @@ impl Accents {
         if !look.accent_explorer && !look.accent_console {
             return;
         }
-        for w in list {
-            let h = hwnd(w.hwnd);
-            if self.frames.contains_key(&w.hwnd) || !wanted(h) {
+        for h in opacity::targets(look.accent_explorer, look.accent_console) {
+            if self.frames.contains_key(&id(h)) || !wanted(h) {
                 continue;
             }
             let values = frame_colours(h);
@@ -119,7 +124,7 @@ impl Accents {
                     before[i] = Some(old);
                 }
             }
-            self.frames.insert(w.hwnd, Frame { pid: pid(h), before, applied: values });
+            self.frames.insert(id(h), Frame { pid: pid(h), before, applied: values });
         }
     }
 }

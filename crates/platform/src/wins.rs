@@ -526,6 +526,7 @@ pub fn watch(post: Post<Change>) {
                 notify_bar();
                 return;
             }
+            EVENT_OBJECT_SHOW if opacity::wanted(&class(h), true, true) => Change::List,
             EVENT_OBJECT_SHOW => return,
             _ => Change::List,
         };
