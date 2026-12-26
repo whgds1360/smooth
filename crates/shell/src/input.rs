@@ -40,6 +40,7 @@ pub enum Grab {
     App(String, isize),
     Island(Island),
     Row(Island),
+    Pin(isize),
     /// A window hanging on the pointer by its picture.
     Window,
 }
@@ -128,6 +129,14 @@ impl App {
                     return;
                 }
                 match (slot, drag.clone()) {
+                    (_, Some(id)) if far > APP_DRAG && self.screens[n].surface(*slot).is_some_and(|s| s.what == What::Start) => {
+                        let (slot, place) = (*slot, *place);
+                        self.hide_tip();
+                        self.feel(n, slot, place, None);
+                        self.grab = Grab::Pin(h);
+                        self.st.moving_pin = Some((id, self.pin_at(n, x, y)));
+                        self.dirty |= topic::VIEW;
+                    }
                     (Slot::Sheet, _) if far > APP_DRAG => {
                         let place = *place;
                         if let Some(i) = self.screens[n].spot(Slot::Sheet, place).and_then(|(s, _)| s.island) {
@@ -185,6 +194,7 @@ impl App {
                     self.dirty |= topic::VIEW;
                 }
             }
+            Grab::Pin(_) => self.preview_pin(n, x, y),
             Grab::App(..) => self.drag_app(n, x),
             Grab::Island(i) => {
                 let i = *i;
@@ -431,6 +441,23 @@ impl App {
         }
     }
 
+    fn pin_at(&self, n: usize, x: f32, y: f32) -> Option<String> {
+        let screen = &self.screens[n];
+        let (slot, place) = screen.hit(&self.st, x, y)?;
+        if screen.surface(slot)?.what != What::Start { return None; }
+        screen.spot(slot, place?)?.0.drag.clone()
+    }
+
+    fn preview_pin(&mut self, n: usize, x: f32, y: f32) {
+        let target = self.pin_at(n, x, y);
+        if let Some((_, old)) = &mut self.st.moving_pin {
+            if *old != target {
+                *old = target;
+                self.dirty |= topic::VIEW;
+            }
+        }
+    }
+
     fn row_at(&self, n: usize, x: f32, y: f32) -> Option<RowTarget> {
         let s = self.screens[n].surface(Slot::Sheet)?;
         if s.what != What::Settings(Page::Advanced) { return None; }
@@ -499,6 +526,18 @@ impl App {
                     self.set(|c| c.bar.drop_row(i, t.edge, t.row, t.after));
                 }
             }
+            Grab::Pin(win) => {
+                self.dirty |= topic::VIEW;
+                let dragged = self.st.moving_pin.take();
+                if win == h && button == Button::Left {
+                    if let (Some((source, _)), Some(target)) = (dragged, self.pin_at(n, x, y)) {
+                        let mut pins = crate::views::start::pinned(&self.st);
+                        if crate::views::start::reorder(&mut pins, &source, &target) {
+                            self.set(|c| c.bar.start_pins = Some(pins));
+                        }
+                    }
+                }
+            }
             Grab::App(id, _) => self.drop_app(n, &id),
             Grab::Island(..) => {
                 self.shown.held = None;
@@ -524,6 +563,10 @@ impl App {
             }
             Grab::Slide(s, ..) => self.slide_end(&s),
             Grab::Row(_) => self.clear_row(),
+            Grab::Pin(_) => {
+                self.st.moving_pin = None;
+                self.dirty |= topic::VIEW;
+            }
             Grab::App(id, win) => {
                 if let Some(n) = self.index(win) {
                     self.drop_app(n, &id);
@@ -648,6 +691,7 @@ impl App {
             s.page.scroll(cx, &what, -delta as f32 / 120.0 * NOTCH)
         });
         self.hover = None;
+        if matches!(self.grab, Grab::Pin(_)) { return self.preview_pin(n, x, y); }
         self.point(n, Some((x, y)));
         self.point_clip();
     }
@@ -772,6 +816,11 @@ impl App {
     // The keyboard.
 
     fn key_down(&mut self, k: u16) {
+        if matches!(self.grab, Grab::Pin(_)) && VIRTUAL_KEY(k) == VK_ESCAPE {
+            self.let_go();
+            win::capture(None);
+            return;
+        }
         let k = VIRTUAL_KEY(k);
         let (ctrl, shift) = (win::held(VK_CONTROL), win::held(VK_SHIFT));
         if self.shown.panel.is_none() && self.shown.menu.is_none() {

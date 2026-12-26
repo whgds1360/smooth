@@ -351,6 +351,7 @@ pub enum Pill {
 }
 
 pub struct State {
+    pub moving_pin: Option<(String, Option<String>)>,
     pub moving_row: Option<Island>,
     pub row_target: Option<RowTarget>,
     pub cfg: Config,
@@ -499,6 +500,7 @@ impl State {
             wallpapers: vec![],
             recent: vec![],
             timer: None,
+            moving_pin: None,
             moving_row: None,
             row_target: None,
             tab: Tab::Stash,

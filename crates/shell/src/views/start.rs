@@ -21,6 +21,14 @@ pub fn pinned(st: &State) -> Vec<String> {
         None => st.pins().to_vec(),
     }
 }
+/// Preview and commit use the same insertion order, including across rows.
+pub fn reorder(pins: &mut Vec<String>, source: &str, target: &str) -> bool {
+    let index = |id: &str| pins.iter().position(|p| p == id);
+    let (Some(from), Some(to)) = (index(source), index(target)) else { return false };
+    smooth_core::layout::move_item(pins, from, to);
+    from != to
+}
+
 /// The apps listed below the pins.
 fn listed(st: &State) -> &[smooth_platform::apps::App] {
     if st.cfg.search.all_apps {
@@ -48,6 +56,18 @@ fn recent_columns(w: f32) -> usize {
 mod tests {
     use super::*;
     use smooth_core::config::{Lang, StartGrid};
+
+    #[test]
+    fn moving_pins_preserves_other_apps() {
+        let mut pins = ["a", "b", "c", "d", "e"].map(String::from).to_vec();
+        assert!(reorder(&mut pins, "a", "d"));
+        assert_eq!(pins, ["b", "c", "d", "a", "e"]);
+        assert!(reorder(&mut pins, "a", "b"));
+        assert!(!reorder(&mut pins, "b", "b"));
+        assert!(!reorder(&mut pins, "b", "gone"));
+        assert!(!reorder(&mut pins, "gone", "b"));
+        assert_eq!(pins, ["a", "b", "c", "d", "e"]);
+    }
 
     #[test]
     fn grid_fits_search_and_limits_visible_rows() {
@@ -159,9 +179,9 @@ fn recent(st: &State) -> usize {
     }
 }
 
-fn tile(ui: &mut Ui, r: Rect, id: &str, pinned: bool) {
+fn tile(ui: &mut Ui, r: Rect, id: &str, original: Option<&str>) {
     let name = ui.st.app_name(id);
-    let tiled = pinned && ui.st.cfg.bar.pinned_tiles;
+    let tiled = original.is_some() && ui.st.cfg.bar.pinned_tiles;
     let (q, radius) = if tiled {
         let q = r.inset(2.0, 2.0);
         let radius = if ui.st.cfg.bar.rounded_tiles { 12.0 } else { 0.0 };
@@ -170,7 +190,13 @@ fn tile(ui: &mut Ui, r: Rect, id: &str, pinned: bool) {
     } else {
         (r.inset(4.0, 3.0), 16.0)
     };
-    ui.spot(q, &name, radius, Act::Launch(id.into())).alt = Act::Open(What::Menu(Menu::StartApp(id.into())));
+    if original.is_some() && ui.st.moving_pin.as_ref().is_some_and(|(source, _)| source == id) {
+        ui.p.stroke(q.inset(1.0, 1.0), radius, 2.0, ui.c.accent);
+    }
+    let spot = ui.spot(q, &name, radius, Act::Launch(id.into()));
+    // Keep drop targets stable while the preview moves the icons.
+    spot.drag = original.map(String::from);
+    spot.alt = Act::Open(What::Menu(Menu::StartApp(id.into())));
     let key = ui.st.cfg.bar.icons.get(id).map_or(id, |s| s.as_str());
     ui.picture(&IconRef::App(key.into()), rect(q.cx() - 20.0, q.y + 12.0, 40.0, 40.0));
     if tiled {
@@ -189,13 +215,17 @@ pub fn body(ui: &mut Ui) {
     let cols = columns(st, a.w);
     let files = recent_columns(a.w);
     ui.text(tr("Pinned"), a.cut_top(30.0).inset(6.0, 0.0), 13.0, 600, c.dim);
-    let pins = pinned(st);
+    let mut pins = pinned(st);
+    let mut original = pins.clone().into_iter();
+    if let Some((source, Some(target))) = &st.moving_pin {
+        reorder(&mut pins, source, target);
+    }
     if pins.is_empty() {
         ui.text(tr("Right-click an app to pin it here"), a.cut_top(TILE).inset(6.0, 0.0), 13.0, 400, c.faint);
     }
     for row in pins.chunks(cols) {
         for (id, r) in row.iter().zip(a.cut_top(TILE).columns(cols, 0.0)) {
-            tile(ui, r, id, true);
+            tile(ui, r, id, original.next().as_deref());
         }
     }
     if recent(st) > 0 {
@@ -217,7 +247,7 @@ pub fn body(ui: &mut Ui) {
     }
     for row in listed(st).chunks(cols) {
         for (app, r) in row.iter().zip(a.cut_top(TILE).columns(cols, 0.0)) {
-            tile(ui, r, &app.id, false);
+            tile(ui, r, &app.id, None);
         }
     }
 }
