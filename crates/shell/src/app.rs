@@ -1480,7 +1480,7 @@ impl App {
                 let bar = &self.st.cfg.bar;
                 let active = self.shown.panel.as_ref().or(self.shown.menu.as_ref()).filter(|p| p.monitor == id && scene.used).map(|p| {
                     match &p.what {
-                        What::Start if bar.start_at_icon => bar.edge_of(Island::Apps),
+                        What::Start if bar.order.contains(&Island::Apps) => bar.edge_of(Island::Apps),
                         What::Quick(Quick::Tray) if bar.order.contains(&Island::Tray) => bar.edge_of(Island::Tray),
                         What::Widget(i) => bar.edge_of(*i),
                         What::Windows(_) => bar.edge_of(Island::Apps),

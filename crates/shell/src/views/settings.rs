@@ -441,7 +441,11 @@ fn rows(l: &mut List, p: Page) {
             l.pick(tr("Length"), "", picks!(cfg.home.focus_minutes, home.focus_minutes; "15" => 15, "25" => 25, "45" => 45, "60" => 60, "90" => 90));
         }
         Page::Search => {
-            l.toggle(tr("Open search at the Windows icon"), "", cfg.bar.start_at_icon, |c| c.bar.start_at_icon ^= true);
+            l.pick(
+                tr("Windows icon position"),
+                "",
+                picks!(cfg.bar.start_align, bar.start_align; tr("Left") => StartAlign::Left, tr("Center") => StartAlign::Center, tr("Right") => StartAlign::Right),
+            );
             l.section(tr("Search"));
             l.pick(
                 tr("Search the web with"),

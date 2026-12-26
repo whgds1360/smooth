@@ -431,9 +431,7 @@ pub fn level_color(c: &Palette, level: u8) -> Color {
     }
 }
 
-fn apps(f: &mut Flow, st: &State, ctx: Ctx) {
-    let c = f.c;
-    f.gap(5.0);
+fn draw_start(f: &mut Flow) {
     f.add(SLOT, |ui, r| {
         let a = r.center(36.0, 32.0);
         ui.out.sprites.push(Sprite { key: START.into(), r: a.center(ICON, ICON), draw: Drawn::Mark, magnify: true });
@@ -441,8 +439,27 @@ fn apps(f: &mut Flow, st: &State, ctx: Ctx) {
         s.alt = Act::Open(What::Menu(Menu::Power));
         s.pic = Some(START.into());
     });
+}
+
+fn apps(f: &mut Flow, st: &State, ctx: Ctx) {
+    let c = f.c;
+    f.gap(5.0);
     let n = st.tasks.len().min(ctx.apps);
-    for t in &st.tasks[..n] {
+    let count = n + usize::from(n < st.tasks.len());
+    let align = st.cfg.bar.start_align;
+    let start = align.slot(count);
+    let centered = align == smooth_core::config::StartAlign::Center;
+    // Balance unequal halves without leaving an empty slot between apps.
+    let extra = if centered && count % 2 == 1 { SLOT / (start + 1) as f32 } else { 0.0 };
+    f.gap(extra);
+    for i in 0..=n {
+        if i == start {
+            draw_start(f);
+        }
+        if i >= n {
+            break;
+        }
+        let t = &st.tasks[i];
         f.add(SLOT, |ui, r| {
             let name = st.app_name(&t.id);
             let on = t.windows.contains(&st.active);
@@ -477,6 +494,9 @@ fn apps(f: &mut Flow, st: &State, ctx: Ctx) {
                 ui.out.sprites.push(Sprite { key: format!("dot:{}", t.id), r: rect(r.cx() - w / 2.0, r.bottom() - 6.0, w, 3.4), draw: Drawn::Dot(col), magnify: false });
             }
         });
+        if i < start {
+            f.gap(extra);
+        }
     }
     if n < st.tasks.len() {
         f.add(SLOT, |ui, r| {
@@ -484,6 +504,9 @@ fn apps(f: &mut Flow, st: &State, ctx: Ctx) {
             ui.p.icon(g::MORE, r, 16.0, if alert { c.warn } else { c.dim });
             ui.spot(r.center(36.0, 32.0), tr("More apps"), 11.0, Act::Toggle(What::Widget(Island::Apps)));
         });
+    }
+    if n < st.tasks.len() && start == count {
+        draw_start(f);
     }
     f.gap(5.0);
 }

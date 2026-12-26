@@ -80,7 +80,14 @@ fn edge_row(st: &State, sh: &Shared, ctx: &mut Ctx, grown: Option<(Island, (f32,
     while order.contains(&Island::Apps) {
         let others: f32 = items.iter().filter(|i| i.kind != Island::Apps).map(|i| i.w + GAP).sum();
         let (least, room) = (10.0 + bar::SLOT, ctx.w - MARGIN * 2.0 - others);
-        ctx.apps = fit_apps(n, bar::SLOT, least, room);
+        // Centered Start needs an equal number of slots on both sides, including More.
+        let available = if st.cfg.bar.start_align == smooth_core::config::StartAlign::Center {
+            let pairs = ((room - least) / (2.0 * bar::SLOT)).floor().max(0.0);
+            least + pairs * 2.0 * bar::SLOT
+        } else {
+            room
+        };
+        ctx.apps = fit_apps(n, bar::SLOT, least, available);
         if ctx.apps >= n.min(4) && room >= least {
             break;
         }

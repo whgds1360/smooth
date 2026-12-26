@@ -15,6 +15,26 @@ macro_rules! choice {
     };
 }
 
+choice!(StartAlign { Left, Center, Right });
+
+impl StartAlign {
+    pub fn slot(self, count: usize) -> usize {
+        match self {
+            Self::Left => 0,
+            Self::Center => count / 2,
+            Self::Right => count,
+        }
+    }
+
+    pub fn menu_x(self, x: f32, width: f32, menu: f32) -> f32 {
+        x + (width - menu) * match self {
+            Self::Left => 0.0,
+            Self::Center => 0.5,
+            Self::Right => 1.0,
+        }
+    }
+}
+
 choice!(BarAlign { Center, Left, Right, Spread });
 choice!(Edge { Bottom, Top });
 choice!(QuickTile { Quiet, Focus, Theme, Screenshot, Picker, NightLight, Cast, Accessibility });
@@ -173,7 +193,7 @@ pub struct Look {
 pub struct Bar {
     pub edge: Edge,
     pub edges: BTreeMap<Island, Edge>,
-    pub start_at_icon: bool,
+    pub start_align: StartAlign,
     pub order: Vec<Island>,
     pub tray_size: Size,
     pub hidden_tiles: Vec<QuickTile>,
@@ -360,7 +380,7 @@ impl Default for Bar {
         Self {
             edge: Edge::Bottom,
             edges: BTreeMap::new(),
-            start_at_icon: false,
+            start_align: StartAlign::Left,
             tray_size: Size::Normal,
             hidden_tiles: vec![],
             hide_pill: false,
@@ -492,6 +512,15 @@ impl Config {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn start_uses_apps_bounds() {
+        for (align, slot, x) in [(StartAlign::Left, 0, 100.0), (StartAlign::Center, 4, 160.0), (StartAlign::Right, 8, 220.0)] {
+            assert_eq!(align.slot(8), slot);
+            assert_eq!(align.menu_x(100.0, 580.0, 460.0), x);
+            assert_eq!(align.slot(0), 0);
+        }
+    }
+
     use super::*;
     #[test]
     fn hidden_bars_ignore_the_saved_space_preference() {
@@ -541,7 +570,7 @@ mod tests {
     fn round_trip() {
         let mut c = Config::default();
         c.bar.edges.insert(Island::Apps, Edge::Top);
-        c.bar.start_at_icon = true;
+        c.bar.start_align = StartAlign::Right;
         c.bar.tray_size = Size::Large;
         c.bar.hidden_tiles = vec![QuickTile::Focus, QuickTile::Cast];
         c.bar.hide_pill = true;

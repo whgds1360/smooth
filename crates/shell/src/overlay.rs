@@ -327,7 +327,7 @@ impl Overlay {
         let mine = |p: &Option<Panel>| p.clone().filter(|p| p.monitor == self.m.id);
         let (panel, menu, tip) = (mine(&shown.panel), mine(&shown.menu), mine(&shown.picker).or_else(|| mine(&shown.tip)));
         let preview = st.cfg.bar.hide_pill && matches!(shown.panel.as_ref().map(|p| &p.what), Some(What::Settings(_)));
-        let origin = |w: &What| if *w == What::Start && st.cfg.bar.start_at_icon { None } else { grows_from(w) };
+        let origin = |w: &What| if *w == What::Start && st.cfg.bar.order.contains(&Island::Apps) { None } else { grows_from(w) };
         let grown = panel.as_ref().and_then(|p| Some((origin(&p.what)?, views::size(st, &sh, self.ctx, &p.what))));
         let mut places = layout::split(st, &sh, &mut self.ctx, grown, preview);
         if self.alone {
@@ -416,10 +416,10 @@ impl Overlay {
             match &p.what {
                 w if in_the_middle(w) => layout::middle(cx.ctx, s),
                 What::Start => {
-                    let mut icon = places.iter().find(|(i, _)| *i == Island::Apps).map_or(p.from, |(_, r)| *r);
-                    icon.x += 5.0;
-                    icon.w = views::bar::SLOT;
-                    layout::above(st, cx.ctx, icon, s, 10.0)
+                    let mut anchor = places.iter().find(|(i, _)| *i == Island::Apps).map_or(p.from, |(_, r)| *r);
+                    anchor.x = st.cfg.bar.start_align.menu_x(anchor.x, anchor.w, s.0);
+                    anchor.w = s.0;
+                    layout::above(st, cx.ctx, anchor, s, 10.0)
                 }
                 What::Menu(_) => layout::at(st, cx.ctx, p.from.x, p.from.y, s),
                 // Magnified apps reach above the bar.
