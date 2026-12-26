@@ -427,19 +427,18 @@ fn rows(l: &mut List, p: Page) {
             );
             l.toggle(tr("Center Start on the Windows icon"), "", cfg.bar.center_start, |c| c.bar.center_start ^= true);
             let auto = cfg.bar.start_grid == StartGrid::Auto;
-            l.toggle(tr("Tile grid"), tr("Automatic"), auto, |c| {
-                c.bar.start_grid = if c.bar.start_grid == StartGrid::Auto { StartGrid::Manual } else { StartGrid::Auto };
-            });
-            if !auto {
-                if let Some(mut q) = l.row(tr("Columns × rows"), "1–9", 146.0) {
-                    let mut fields = q.cut_right(146.0).center(146.0, 34.0);
-                    let left = fields.cut_left(58.0);
-                    l.ui.center("×", fields.cut_left(30.0), 15.0, 400, l.ui.c.dim);
-                    l.ui.field(left, Field::GridColumns, tr("Columns"), None, 13.0);
-                    l.ui.field(fields, Field::GridRows, tr("Rows"), None, 13.0);
-                }
+            if let Some(mut q) = l.row(tr("Tile grid"), "", 240.0) {
+                let mut fields = q.cut_right(146.0).center(146.0, 34.0);
+                q.cut_right(10.0);
+                let button = q.cut_right(84.0).center(84.0, 34.0);
+                let action = Act::Set(Rc::new(|c| c.bar.start_grid = StartGrid::Auto));
+                l.ui.button(button, None, tr("Automatic"), if auto { Kind::Primary } else { Kind::Normal }, action).role = Role::Radio(auto);
+                let left = fields.cut_left(58.0);
+                l.ui.center("×", fields.cut_left(30.0), 15.0, 400, l.ui.c.dim);
+                l.ui.field(left, Field::GridColumns, tr("Columns"), None, 13.0);
+                l.ui.field(fields, Field::GridRows, tr("Rows"), None, 13.0);
             }
-            let label = tr("Pinned app tiles");
+            let label = tr("App tile background");
             if !cfg.bar.pinned_tiles {
                 l.toggle(label, "", false, |c| c.bar.pinned_tiles = true);
             } else if let Some(mut q) = l.row(label, "", 292.0) {
@@ -464,8 +463,9 @@ fn rows(l: &mut List, p: Page) {
             );
             l.toggle(tr("Find files"), tr("Uses the index Windows already keeps"), cfg.search.files, |c| c.search.files ^= true);
             l.section(tr("Start"));
+            l.toggle(tr("Show pinned apps"), "", cfg.search.show_pinned, |c| c.search.show_pinned ^= true);
             l.toggle(tr("Show recent files"), "", cfg.search.recent, |c| c.search.recent ^= true);
-            l.toggle(tr("Show all apps"), tr("Without them only the pinned ones; search still finds everything"), cfg.search.all_apps, |c| c.search.all_apps ^= true);
+            l.toggle(tr("Show all apps"), tr("Search still finds hidden apps"), cfg.search.all_apps, |c| c.search.all_apps ^= true);
             l.section(tr("Good to know"));
             l.note(tr("Type a sum to calculate it, “timer 10” to start a timer, “yt”, “gh”, “wiki” or “maps” and a few words to search there."));
         }

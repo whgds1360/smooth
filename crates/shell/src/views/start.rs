@@ -70,6 +70,31 @@ mod tests {
     }
 
     #[test]
+    fn hiding_pins_preserves_order_and_search_expands_from_compact_mode() {
+        let sh = smooth_compose::Gfx::fonts().unwrap();
+        let ctx = Ctx { apps: 0, monitor: 0, w: 1366.0, h: 768.0 };
+        let look = smooth_platform::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, language: Lang::Ru };
+        let mut st = State::new(Default::default(), look);
+        st.cfg.bar.start_pins = Some(vec!["b".into(), "a".into()]);
+        st.cfg.search.recent = false;
+        st.cfg.search.all_apps = false;
+        assert!(st.cfg.search.show_pinned);
+        for grid in [StartGrid::Auto, StartGrid::Manual] {
+            st.cfg.bar.start_grid = grid;
+            st.cfg.search.show_pinned = false;
+            assert_eq!(list_height(&st, 320.0), 0.0);
+            let compact = fit(&st, &sh, ctx, 52.0);
+            assert_eq!(compact.1, 2.0 * PAD + 48.0);
+            st.drafts.insert(Field::Search, smooth_core::edit::TextBox::new("2+2"));
+            assert!(fit(&st, &sh, ctx, 52.0).1 > compact.1);
+            st.drafts.remove(&Field::Search);
+            st.cfg.search.show_pinned = true;
+            assert_eq!(pinned(&st), ["b", "a"]);
+            assert!(fit(&st, &sh, ctx, 52.0).1 > compact.1);
+        }
+    }
+
+    #[test]
     fn grid_fits_search_and_limits_visible_rows() {
         let sh = smooth_compose::Gfx::fonts().unwrap();
         let ctx = Ctx { apps: 0, monitor: 0, w: 1366.0, h: 768.0 };
@@ -101,10 +126,14 @@ mod tests {
 
 fn list_height(st: &State, w: f32) -> f32 {
     let rows = |n: usize| n.div_ceil(columns(st, w)) as f32 * TILE;
-    let pins = 30.0 + rows(pinned(st).len().max(1));
+    let pins = if st.cfg.search.show_pinned { 30.0 + rows(pinned(st).len().max(1)) } else { 0.0 };
     let files = if recent(st) > 0 { 34.0 + recent(st).div_ceil(recent_columns(w)) as f32 * 48.0 } else { 0.0 };
     let apps = if listed(st).is_empty() { 0.0 } else { 34.0 + rows(listed(st).len()) };
     pins + files + apps
+}
+
+fn search_only(st: &State) -> bool {
+    !searching(st) && !st.cfg.search.show_pinned && recent(st) == 0 && listed(st).is_empty()
 }
 
 fn result_height(st: &State, w: f32) -> f32 {
@@ -120,12 +149,13 @@ pub fn fit(st: &State, sh: &Shared, ctx: Ctx, island: f32) -> (f32, f32) {
     let preferred = grid.map_or_else(|| (island - 2.0 * PAD).min(COLS as f32 * CELL), |n| n as f32 * CELL);
     let width = (preferred.max(3.0 * CELL).max(prompt) + 2.0 * PAD).min(ctx.w - 24.0);
     let w = width - 2.0 * PAD;
+    if search_only(st) { return (width, 2.0 * PAD + 48.0); }
     let content = if searching(st) {
         result_height(st, w) + if w >= 560.0 { 32.0 } else { 0.0 }
     } else {
         let rows = if grid.is_some() { st.cfg.bar.grid_rows } else { 3 };
         let limit = 30.0 + rows as f32 * TILE;
-        let visible = if grid.is_some() { limit } else { list_height(st, w).min(limit) };
+        let visible = if grid.is_some() && st.cfg.search.show_pinned { limit } else { list_height(st, w).min(limit) };
         visible + 10.0 + 40.0
     };
     (width, (2.0 * PAD + 60.0 + content).min(760.0).min(ctx.h - 90.0))
@@ -137,6 +167,7 @@ pub fn draw(ui: &mut Ui) {
     let mut a = area.inset(PAD, PAD);
     let top = a.cut_top(48.0);
     ui.field(top, Field::Search, tr("Search apps, files and the web"), Some(g::SEARCH), 15.0);
+    if search_only(st) { return; }
     a.cut_top(12.0);
     if searching(st) {
         if a.w >= 560.0 {
@@ -214,18 +245,20 @@ pub fn body(ui: &mut Ui) {
     }
     let cols = columns(st, a.w);
     let files = recent_columns(a.w);
-    ui.text(tr("Pinned"), a.cut_top(30.0).inset(6.0, 0.0), 13.0, 600, c.dim);
-    let mut pins = pinned(st);
-    let mut original = pins.clone().into_iter();
-    if let Some((source, Some(target))) = &st.moving_pin {
-        reorder(&mut pins, source, target);
-    }
-    if pins.is_empty() {
-        ui.text(tr("Right-click an app to pin it here"), a.cut_top(TILE).inset(6.0, 0.0), 13.0, 400, c.faint);
-    }
-    for row in pins.chunks(cols) {
-        for (id, r) in row.iter().zip(a.cut_top(TILE).columns(cols, 0.0)) {
-            tile(ui, r, id, original.next().as_deref());
+    if st.cfg.search.show_pinned {
+        ui.text(tr("Pinned"), a.cut_top(30.0).inset(6.0, 0.0), 13.0, 600, c.dim);
+        let mut pins = pinned(st);
+        let mut original = pins.clone().into_iter();
+        if let Some((source, Some(target))) = &st.moving_pin {
+            reorder(&mut pins, source, target);
+        }
+        if pins.is_empty() {
+            ui.text(tr("Right-click an app to pin it here"), a.cut_top(TILE).inset(6.0, 0.0), 13.0, 400, c.faint);
+        }
+        for row in pins.chunks(cols) {
+            for (id, r) in row.iter().zip(a.cut_top(TILE).columns(cols, 0.0)) {
+                tile(ui, r, id, original.next().as_deref());
+            }
         }
     }
     if recent(st) > 0 {

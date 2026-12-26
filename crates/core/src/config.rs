@@ -282,6 +282,7 @@ pub struct WeatherCfg {
 pub struct SearchCfg {
     pub engine: Engine,
     pub files: bool,
+    pub show_pinned: bool,
     pub recent: bool,
     /// Every app below the pins in Start; without it the search still finds them.
     pub all_apps: bool,
@@ -465,7 +466,7 @@ impl Default for WeatherCfg {
 }
 impl Default for SearchCfg {
     fn default() -> Self {
-        Self { engine: Engine::Google, files: true, recent: true, all_apps: true }
+        Self { engine: Engine::Google, files: true, show_pinned: true, recent: true, all_apps: true }
     }
 }
 impl Default for Alerts {
@@ -660,6 +661,7 @@ mod tests {
         c.bar.tray_size = Size::Large;
         c.general.size = Size::Percent(107);
         c.general.slider_percent = false;
+        c.search.show_pinned = false;
         c.bar.status_order.reverse();
         c.bar.hidden_tiles = vec![QuickTile::Focus, QuickTile::Cast];
         c.bar.show_cover = false;

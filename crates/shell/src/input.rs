@@ -850,6 +850,14 @@ impl App {
     /// The text of a field is different now.
     pub fn edited(&mut self, f: Field) {
         match f {
+            Field::GridColumns | Field::GridRows => {
+                if let Ok(value @ 1..=9) = self.st.draft(f).parse::<usize>() {
+                    self.set(|c| {
+                        c.bar.start_grid = smooth_core::config::StartGrid::Manual;
+                        if f == Field::GridColumns { c.bar.grid_columns = value; } else { c.bar.grid_rows = value; }
+                    });
+                }
+            }
             Field::Search => {
                 (self.st.results, self.st.selected) = (crate::search::results(&self.st, self.st.draft(f)), 0);
                 self.later(Tick::Files, 120);

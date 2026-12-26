@@ -41,14 +41,20 @@ pub fn run(args: &[String]) -> Result<()> {
         let mut st = demo(!has("light"), val("wall"), val("accent").and_then(Color::parse));
         st.cfg.bar.show_date = !has("no-date");
         st.cfg.general.slider_percent = !has("no-percent");
+        st.drafts.insert(Field::GridColumns, TextBox::new(&st.cfg.bar.grid_columns.to_string()));
+        st.drafts.insert(Field::GridRows, TextBox::new(&st.cfg.bar.grid_rows.to_string()));
+        st.cfg.search.show_pinned = !has("no-pins");
+        if has("search-only") {
+            st.cfg.search.show_pinned = false;
+            st.cfg.search.all_apps = false;
+            st.cfg.search.recent = false;
+        }
         if has("reverse-status") { st.cfg.bar.status_order.reverse(); }
         if has("paused") {
             if let Some(t) = &mut st.track { t.playing = false; }
         }
         if let Some(style @ ("square" | "rounded")) = val("tiles") {
             st.cfg.bar.start_grid = smooth_core::config::StartGrid::Manual;
-            st.drafts.insert(Field::GridColumns, TextBox::new("3"));
-            st.drafts.insert(Field::GridRows, TextBox::new("3"));
             st.cfg.bar.pinned_tiles = true;
             st.cfg.bar.rounded_tiles = style == "rounded";
         }
