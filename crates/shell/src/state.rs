@@ -85,17 +85,26 @@ pub enum Page {
     AppLook { explorer: bool, console: bool },
     Bar,
     Alignment,
+    Advanced,
     Home,
     Search,
     Alerts,
     Keys,
     Ai,
     Feeds,
+    Item(Island),
     Privacy,
     About,
 }
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct RowTarget {
+    pub edge: smooth_core::config::Edge,
+    pub row: Option<Island>,
+    pub after: bool,
+}
+
 impl Page {
-    pub const ALL: [Page; 12] = [Page::General, Page::Look, Page::Bar, Page::Alignment, Page::Home, Page::Search, Page::Alerts, Page::Keys, Page::Ai, Page::Feeds, Page::Privacy, Page::About];
+    pub const ALL: [Page; 7] = [Page::General, Page::Look, Page::Bar, Page::Alerts, Page::Keys, Page::Privacy, Page::About];
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -340,6 +349,8 @@ pub enum Pill {
 }
 
 pub struct State {
+    pub moving_row: Option<Island>,
+    pub row_target: Option<RowTarget>,
     pub cfg: Config,
     pub look: os::util::SystemLook,
     pub pal: Palette,
@@ -486,6 +497,8 @@ impl State {
             wallpapers: vec![],
             recent: vec![],
             timer: None,
+            moving_row: None,
+            row_target: None,
             tab: Tab::Stash,
             day: Date::of(now),
             month: false,

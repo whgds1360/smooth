@@ -78,6 +78,9 @@ pub fn draw(ui: &mut Ui, i: Island) {
         s.take = st.shot.map(|s| s.id).filter(|_| i == Island::Pill && st.pill() == Pill::Shot);
         // Without words on it, it says them when pointed at.
         s.tip = (i == Island::Ai && st.cfg.ai.detail == Detail::Rings).then(|| s.detail.clone());
+        if i == Island::Settings {
+            s.tip = Some(tr("Settings").into());
+        }
     }
     island(&mut Flow { ui: Some(ui), sh, c, x: 0.0, h }, st, ctx, i);
 }
@@ -133,6 +136,7 @@ fn whole(st: &State, i: Island) -> Option<(String, Act)> {
         Island::Github => w("GitHub"),
         Island::ScreenTime => w("Screen time"),
         Island::Wallpaper => w("Wallpaper"),
+        Island::Settings => Some((tr("Settings").into(), Act::Toggle(What::Settings(Page::General)))),
         Island::Tray => Some((tr("System tray").into(), Act::Toggle(What::Quick(Quick::Tray)))),
         Island::Status | Island::Apps => None,
     }
@@ -235,10 +239,16 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
     match i {
         Island::Pill => return pill(f, st),
         Island::Apps => return apps(f, st, ctx),
+        Island::Settings => {
+            f.gap(11.0);
+            f.icon(g::SETTINGS, 18.0, c.text);
+            f.gap(11.0);
+            return;
+        }
         Island::Tray => {
             let scale = st.cfg.bar.tray_size.factor();
             f.gap(12.0 * scale);
-            f.icon(if st.cfg.bar.edge == smooth_core::config::Edge::Bottom { g::UP } else { g::DOWN }, 14.0 * scale, c.text);
+            f.icon(if st.cfg.bar.edge_of(Island::Tray) == smooth_core::config::Edge::Bottom { g::UP } else { g::DOWN }, 14.0 * scale, c.text);
             f.gap(12.0 * scale);
             return;
         }

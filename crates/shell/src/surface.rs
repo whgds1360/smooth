@@ -520,7 +520,7 @@ impl Page {
 
     /// The side of a picture that is towards the edge of the screen.
     fn ground(&self, cx: &Cx, h: f32) -> f32 {
-        if cx.st.cfg.bar.edge == Edge::Bottom {
+        if cx.st.cfg.bar.edge_of(smooth_core::config::Island::Apps) == Edge::Bottom {
             h
         } else {
             0.0
@@ -529,7 +529,7 @@ impl Page {
     /// Let a picture feel what happened to it.
     pub fn poke(&self, cx: &Cx, key: &str, p: Poke) -> Result<()> {
         let Some((_, l)) = self.sprites.get(key).and_then(|l| l.pic.as_ref()) else { return Ok(()) };
-        let up = if cx.st.cfg.bar.edge == Edge::Bottom { cx.scale } else { -cx.scale };
+        let up = if cx.st.cfg.bar.edge_of(smooth_core::config::Island::Apps) == Edge::Bottom { cx.scale } else { -cx.scale };
         let v: Visual = l.visual.cast()?;
         match p {
             _ if cx.motion.reduced => Ok(()),
@@ -543,7 +543,7 @@ impl Page {
     }
     /// The pictures come out one after another, starting at the pointer. `x` is where that is on the page.
     pub fn emerge(&self, cx: &Cx, x: f32, after: Duration) -> Result<()> {
-        let down = if cx.st.cfg.bar.edge == Edge::Bottom { 30.0 } else { -30.0 } * cx.scale;
+        let down = if cx.st.cfg.bar.edge_of(smooth_core::config::Island::Apps) == Edge::Bottom { 30.0 } else { -30.0 } * cx.scale;
         for l in self.sprites.values().filter(|l| l.sprite.magnify) {
             let Some((_, p)) = &l.pic else { continue };
             let far = (l.sprite.r.cx() - x).abs();
@@ -601,6 +601,14 @@ impl Page {
     }
 
     /// What is at a point of the page. Later spots lie on top of earlier ones.
+    pub fn row_target(&self, x: f32, y: f32) -> Option<crate::state::RowTarget> {
+        let b = self.body.as_ref()?;
+        if !b.area.contains(x, y) { return None; }
+        let y = y - b.area.y + b.scroll;
+        let (r, target) = b.out.rows.iter().find(|(r, _)| r.contains(x - b.area.x, y))?;
+        Some(crate::state::RowTarget { after: target.row.is_some() && y >= r.cy(), ..*target })
+    }
+
     pub fn hit(&self, x: f32, y: f32) -> Option<Place> {
         if let Some(b) = self.body.as_ref().filter(|b| b.area.contains(x, y)) {
             let (bx, by) = (x - b.area.x, y - b.area.y + b.scroll);

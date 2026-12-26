@@ -23,13 +23,14 @@ fn page(p: Page) -> (char, &'static str) {
         Page::Look => (g::BRUSH, tr("Appearance")),
         Page::AppLook { .. } => (g::APPS, tr("App appearance settings")),
         Page::Bar => (g::APPS, tr("Bar")),
-        Page::Alignment => (g::ALIGN, tr("Alignment")),
+        Page::Alignment | Page::Advanced => (g::ALIGN, tr("Alignment")),
         Page::Home => (g::HOME, tr("Home panel")),
         Page::Search => (g::SEARCH, tr("Start and search")),
         Page::Alerts => (g::BELL, tr("Notifications")),
         Page::Keys => (g::KEYBOARD, tr("Shortcuts")),
         Page::Ai => (g::BOLT, tr("AI limits")),
-        Page::Feeds => (g::GLOBE, tr("Weather and accounts")),
+        Page::Feeds => (g::GLOBE, tr("Clock and status")),
+        Page::Item(i) => (g::APPS, island_name(i)),
         Page::Privacy => (g::SHIELD, tr("Privacy")),
         Page::About => (g::INFO, tr("About")),
     }
@@ -47,9 +48,10 @@ pub fn draw(ui: &mut Ui, p: Page) {
     nav.cut_top(6.0);
     // Leave room for Quit even when the screen is shorter than the settings page.
     let row = ((nav.h - 12.0) / (Page::ALL.len() + 1) as f32).min(40.0);
+    let nested = matches!(p, Page::Item(_) | Page::Alignment | Page::Advanced | Page::Feeds | Page::Ai | Page::Home | Page::Search);
     for x in Page::ALL {
         let r = nav.cut_top(row).inset(0.0, 1.5);
-        let on = x == p || (x == Page::Look && matches!(p, Page::AppLook { .. }));
+        let on = x == p || (nested && x == Page::Bar) || (x == Page::Look && matches!(p, Page::AppLook { .. }));
         let (gl, name) = page(x);
         if on {
             ui.out.ring = Some((r, 12.0));
@@ -75,8 +77,8 @@ pub fn draw(ui: &mut Ui, p: Page) {
     let mut a = a.inset(26.0, 16.0);
     let mut head = a.cut_top(42.0);
     ui.icon_button(head.cut_right(34.0).center(32.0, 32.0), g::CLOSE, tr("Close"), Act::Close);
-    if matches!(p, Page::AppLook { .. }) {
-        ui.icon_button(head.cut_left(40.0).center(32.0, 32.0), g::BACK, tr("Back"), Act::Open(What::Settings(Page::Look)));
+    if nested || matches!(p, Page::AppLook { .. }) {
+        ui.icon_button(head.cut_left(40.0).center(32.0, 32.0), g::BACK, tr("Back"), Act::Open(What::Settings(if nested { Page::Bar } else { Page::Look })));
         head.cut_left(6.0);
     }
     ui.text(page(p).1, head, 20.0, 600, c.text);
@@ -147,26 +149,9 @@ impl List<'_, '_, '_> {
         }
     }
     fn pick(&mut self, title: &str, sub: &str, items: &[Pick]) {
-        self.ordered_pick(title, sub, items, None);
-    }
-    fn ordered_pick(&mut self, title: &str, sub: &str, items: &[Pick], island: Option<Island>) {
         let w = items.iter().map(|i| self.ui.p.measure(i.0, 12.5, 600)).fold(0.0, f32::max) + 26.0;
         let w = (w * items.len() as f32).min((self.a.w - 2.0 * ROW_PAD) * 0.62);
-        let buttons = if island.is_some() { 68.0 } else { 0.0 };
-        let Some(q) = self.row(title, sub, w + buttons) else { return };
-        if let Some(i) = island {
-            for (earlier, glyph, label, offset) in [(true, g::UP, tr("Move up"), 66.0), (false, g::DOWN, tr("Move down"), 36.0)] {
-                let button = rect(q.right() - w - offset, q.cy() - 15.0, 30.0, 30.0);
-                if self.ui.st.cfg.bar.neighbour(i, earlier).is_some() {
-                    let act = Act::Set(Rc::new(move |c| c.bar.move_island(i, earlier)));
-                    let spot = self.ui.icon_button(button, glyph, label, act);
-                    spot.detail = title.into();
-                    spot.tip = Some(label.into());
-                } else {
-                    self.ui.p.icon(glyph, button, 15.0, self.ui.c.faint.alpha(0.35));
-                }
-            }
-        }
+        let Some(q) = self.row(title, sub, w) else { return };
         let r = rect(q.right() - w, q.cy() - 17.0, w, 34.0);
         let v: Vec<_> = items.iter().map(|(l, on, f)| (l.to_string(), *on, Act::Set(f.clone()))).collect();
         let from = self.ui.out.spots.len();
@@ -220,6 +205,87 @@ pub fn island_name(i: Island) -> &'static str {
         Island::Github => "GitHub",
         Island::ScreenTime => tr("Screen time"),
         Island::Wallpaper => tr("Wallpaper"),
+        Island::Settings => tr("Settings"),
+    }
+}
+
+fn alignment(l: &mut List, expanded: bool) {
+    let st = l.ui.st;
+    let bar = &st.cfg.bar;
+    let choices = |target: Option<Island>| {
+        [(tr("Left"), BarAlign::Left), (tr("Center"), BarAlign::Center), (tr("Right"), BarAlign::Right), (tr("Spread"), BarAlign::Spread)].map(|(label, align)| {
+            let on = target.map_or_else(|| bar.order.iter().all(|&i| bar.align(i) == align), |i| bar.align(i) == align);
+            let act = Act::Set(Rc::new(move |c| {
+                for &i in &c.bar.order {
+                    if target.is_none_or(|t| t == i) { c.bar.alignment.insert(i, align); }
+                }
+            }));
+            (label.to_owned(), on, act)
+        })
+    };
+    let c = l.ui.c;
+    let all = tr("All islands");
+    let r = l.a.cut_top(56.0).inset(0.0, 3.0);
+    if !l.dry {
+        l.ui.p.fill(r, ROW_RADIUS, c.card);
+        let mut q = r.inset(10.0, 8.0);
+        let start = l.ui.out.spots.len();
+        let edges = [(tr("Top"), Edge::Top), (tr("Bottom"), Edge::Bottom)].map(|(name, edge)| {
+            let on = bar.order.iter().all(|&i| bar.edge_of(i) == edge);
+            (name.to_owned(), on, Act::Set(Rc::new(move |cfg| {
+                cfg.bar.edges.clear();
+                cfg.bar.edge = edge;
+            })))
+        });
+        l.ui.segments(q.cut_right(144.0), &edges);
+        l.ui.p.fill(q.cut_right(15.0).center(1.0, 20.0), 0.0, c.line);
+        l.ui.text(all, q.cut_left(99.0), 13.0, 600, c.text);
+        l.ui.segments(q, &choices(None));
+        for spot in &mut l.ui.out.spots[start..] { spot.detail = all.into(); }
+    }
+    l.link(tr("Advanced settings"), if expanded { g::UP } else { g::DOWN }, if expanded { Page::Alignment } else { Page::Advanced });
+    if !expanded { return; }
+    l.note(tr("Drag rows between lists or reorder them using the handle."));
+    for (edge, label) in [(Edge::Top, tr("Upper row")), (Edge::Bottom, tr("Lower row"))] {
+        let items: Vec<_> = bar.order.iter().copied().filter(|&i| bar.edge_of(i) == edge).collect();
+        let head = l.a.cut_top(if items.is_empty() { 76.0 } else { 34.0 });
+        if !l.dry {
+            l.ui.text(&format!("{}   ·   {}", label, items.len()), rect(head.x + 5.0, head.y, head.w - 10.0, 34.0), 14.0, 600, c.text);
+            l.ui.out.rows.push((head, RowTarget { edge, row: None, after: false }));
+            let hover = st.row_target.is_some_and(|t| t.edge == edge && t.row.is_none());
+            if items.is_empty() {
+                let zone = rect(head.x, head.y + 34.0, head.w, 40.0);
+                l.ui.p.fill(zone, 12.0, if hover { c.accent.alpha(0.24) } else { c.well });
+                l.ui.center(tr("Drop an island here"), zone, 13.0, 400, c.dim);
+            } else if hover {
+                l.ui.p.fill(rect(head.x, head.bottom() - 1.0, head.w, 2.0), 1.0, c.accent);
+            }
+        }
+        for i in items {
+            let row = l.a.cut_top(49.0);
+            if l.dry { continue; }
+            let r = row.inset(0.0, 3.0);
+            l.ui.out.rows.push((row, RowTarget { edge, row: Some(i), after: false }));
+            l.ui.p.fill(r, ROW_RADIUS, if st.moving_row == Some(i) { c.accent.alpha(0.2) } else { c.card });
+            if let Some(t) = st.row_target.filter(|t| t.row == Some(i) && st.moving_row != Some(i)) {
+                let y = if t.after { row.bottom() } else { row.y };
+                l.ui.p.fill(rect(row.x, y - 1.0, row.w, 2.0), 1.0, c.accent);
+            }
+            let mut name = island_name(i).to_string();
+            if i == Island::Pill && bar.hide_pill { name.push_str(&format!(" ({})", tr("Hidden").to_lowercase())); }
+            let mut q = r.inset(10.0, 4.5);
+            let buttons = q.cut_right((q.w * 0.63).min(364.0));
+            let spot = l.ui.spot(q, &name, 10.0, Act::None);
+            spot.island = Some(i);
+            for x in [6.0, 11.0] {
+                for y in [-5.0, 0.0, 5.0] { l.ui.p.circle(q.x + x, q.cy() + y, 1.4, c.dim); }
+            }
+            q.cut_left(24.0);
+            l.ui.text(&name, q, 13.0, 400, if i == Island::Pill && bar.hide_pill { c.faint } else { c.text });
+            let start = l.ui.out.spots.len();
+            l.ui.segments(buttons, &choices(Some(i)));
+            for spot in &mut l.ui.out.spots[start..] { spot.detail = name.clone(); }
+        }
     }
 }
 
@@ -232,12 +298,9 @@ fn rows(l: &mut List, p: Page) {
             l.pick(tr("Language"), "", picks!(cfg.general.language, general.language; tr("Automatic") => Lang::Auto, "English" => Lang::En, "Polski" => Lang::Pl, "Русский" => Lang::Ru));
             l.field(tr("What to call you"), "", Field::Name, st.user.split(' ').next().unwrap_or(""));
             l.pick(tr("Size"), "", picks!(cfg.general.size, general.size; tr("Small") => Size::Small, tr("Normal") => Size::Normal, tr("Large") => Size::Large, tr("Larger") => Size::Larger));
-            l.pick(tr("Clock"), "", picks!(cfg.general.clock, general.clock; tr("Automatic") => Clock::Auto, "24 h" => Clock::H24, "12 h" => Clock::H12));
-            l.toggle(tr("Week starts on Monday"), "", cfg.general.week_starts_monday, |c| c.general.week_starts_monday ^= true);
             l.section("Windows");
             l.switch(tr("Start with Windows"), "", st.autostart, Act::Autostart(!st.autostart));
             l.toggle(tr("Replace the taskbar"), tr("The Windows taskbar hides while this runs"), cfg.general.replace_taskbar, |c| c.general.replace_taskbar ^= true);
-            l.toggle(tr("Mini Recycle Bin in the tray"), tr("Right-click to open, double-click to empty"), cfg.general.mini_bin, |c| c.general.mini_bin ^= true);
             l.toggle(tr("Step aside for games"), tr("Hides everything and lets go of the keyboard while a game is full screen"), cfg.games.step_aside, |c| c.games.step_aside ^= true);
         }
         Page::Look => {
@@ -259,8 +322,6 @@ fn rows(l: &mut List, p: Page) {
             l.section(tr("Motion"));
             l.pick(tr("Character"), "", picks!(cfg.look.style, look.style; tr("Springy") => MotionStyle::Springy, tr("Calm") => MotionStyle::Calm));
             l.pick(tr("Speed"), "", picks!(cfg.look.speed, look.speed; tr("Relaxed") => MotionSpeed::Relaxed, tr("Normal") => MotionSpeed::Normal, tr("Snappy") => MotionSpeed::Snappy));
-            l.toggle(tr("Scroll long titles"), "", cfg.look.marquee, |c| c.look.marquee ^= true);
-            l.toggle(tr("Colour from the album cover"), "", cfg.look.album_colour, |c| c.look.album_colour ^= true);
             if !st.look.animations {
                 l.note(tr("Animation effects are switched off in Windows, so everything appears at once here too."));
             }
@@ -283,7 +344,7 @@ fn rows(l: &mut List, p: Page) {
         }
         Page::Bar => {
             l.section(tr("Position"));
-            l.pick(tr("Place on the screen"), "", picks!(cfg.bar.edge, bar.edge; tr("Bottom") => Edge::Bottom, tr("Top") => Edge::Top));
+            l.link(tr("Alignment"), g::RIGHT, Page::Alignment);
             l.toggle(tr("On every screen"), "", cfg.bar.all_screens, |c| c.bar.all_screens ^= true);
             l.pick(
                 tr("Hide by itself"),
@@ -295,52 +356,80 @@ fn rows(l: &mut List, p: Page) {
                 Hide::Covered => l.note(tr("The bar leaves while a window reaches it. The pill still comes out for notifications, codes and the volume.")),
                 Hide::Always => l.note(tr("The pill still comes out for notifications, codes and the volume.")),
             }
-            l.toggle(tr("Pill"), "", !cfg.bar.hide_pill, |c| c.bar.hide_pill ^= true);
-            l.switch(tr("System tray"), "", cfg.bar.order.contains(&Island::Tray), Act::Set(Rc::new(|c| {
-                if c.bar.order.contains(&Island::Tray) {
-                    c.bar.order.retain(|i| *i != Island::Tray);
-                } else {
-                    let at = c.bar.order.iter().position(|i| *i == Island::Status).unwrap_or(c.bar.order.len());
-                    c.bar.order.insert(at, Island::Tray);
-                }
-            })));
-            l.pick(tr("Tray size"), "", picks!(cfg.bar.tray_size, bar.tray_size; tr("Small") => Size::Small, tr("Normal") => Size::Normal, tr("Large") => Size::Large, tr("Larger") => Size::Larger));
             l.section(tr("Islands"));
             l.note(tr("Drag islands along the bar to arrange them."));
-            for i in Island::ALL.iter().copied().filter(|i| !i.fixed() && *i != Island::Tray) {
-                let on = cfg.bar.order.contains(&i);
-                l.switch(island_name(i), "", on, Act::Set(Rc::new(move |c| if on { c.bar.order.retain(|x| *x != i) } else { c.bar.order.push(i) })));
-            }
-            l.section(tr("Apps"));
-            l.toggle(tr("Magnify icons"), "", cfg.bar.magnify, |c| c.bar.magnify ^= true);
-            l.toggle(tr("Show names while pointing"), "", cfg.bar.labels, |c| c.bar.labels ^= true);
-            for id in &cfg.bar.hidden_apps {
-                let k = id.clone();
-                l.button(&st.app_name(id), tr("Hidden from the bar"), tr("Show again"), Act::Set(Rc::new(move |c| c.bar.hidden_apps.retain(|x| *x != k))));
-            }
-        }
-        Page::Alignment => {
-            l.note(tr("Use the arrows to change the order within each alignment group."));
-            l.note(tr("Spread shares the free space between islands."));
-            let choices = [(tr("Left"), BarAlign::Left), (tr("Center"), BarAlign::Center), (tr("Right"), BarAlign::Right), (tr("Spread"), BarAlign::Spread)];
-            let mut visible: Vec<_> = cfg.bar.order.iter().copied().filter(|i| !cfg.bar.hide_pill || *i != Island::Pill).collect();
-            visible.sort_by_key(|i| choices.iter().position(|(_, a)| *a == cfg.bar.align(*i)));
-            for target in std::iter::once(None).chain(visible.iter().copied().map(Some)) {
-                let items = choices.map(|(label, align)| {
-                    let active = target.map_or_else(|| visible.iter().all(|i| cfg.bar.align(*i) == align), |i| cfg.bar.align(i) == align);
-                    let set: Change = Rc::new(move |c| {
-                        for &i in &c.bar.order {
-                            if target.is_none_or(|t| t == i) {
-                                c.bar.alignment.insert(i, align);
-                            }
+            for i in std::iter::once(Island::Settings).chain(Island::ALL.iter().copied().filter(|&i| i != Island::Settings)) {
+                let title = island_name(i);
+                let page = match i {
+                    Island::Status => Page::Feeds,
+                    Island::Pill => Page::Home,
+                    Island::Ai => Page::Ai,
+                    _ => Page::Item(i),
+                };
+                if i.fixed() && i != Island::Pill {
+                    let label = if i == Island::Status { format!("{title} · {}", tr("Weather")) } else { title.to_string() };
+                    l.link(&label, g::RIGHT, page);
+                    continue;
+                }
+                let on = if i == Island::Pill { !cfg.bar.hide_pill } else { cfg.bar.order.contains(&i) };
+                if let Some(mut r) = l.card(title, "", 120.0) {
+                    let toggle = r.cut_right(76.0);
+                    if on || i == Island::Pill {
+                        l.ui.p.icon(g::SETTINGS, rect(r.right() - 36.0, r.y, 36.0, r.h), 16.0, l.ui.c.dim);
+                        l.ui.spot(r, title, ROW_RADIUS, Act::Open(What::Settings(page)));
+                    }
+                    l.ui.toggle(if on || i == Island::Pill { toggle } else { rect(r.x, r.y, r.w + toggle.w, r.h) }, ROW_PAD, ROW_RADIUS, on, title, Act::Set(Rc::new(move |c| {
+                        if i == Island::Pill { c.bar.hide_pill ^= true; }
+                        else if on { c.bar.order.retain(|x| *x != i); }
+                        else {
+                            let at = c.bar.order.iter().position(|x| i == Island::Tray && *x == Island::Status).unwrap_or(c.bar.order.len());
+                            c.bar.order.insert(at, i);
                         }
-                    });
-                    (label, active, set)
-                });
-                l.ordered_pick(target.map(island_name).unwrap_or(tr("All islands")), "", &items, target);
+                    })));
+                }
+            }
+            l.link(tr("Start and search"), g::RIGHT, Page::Search);
+        }
+        Page::Item(i) => {
+            match i {
+                Island::Tray => {
+                    l.pick(tr("Tray size"), "", picks!(cfg.bar.tray_size, bar.tray_size; tr("Small") => Size::Small, tr("Normal") => Size::Normal, tr("Large") => Size::Large, tr("Larger") => Size::Larger));
+                    l.toggle(tr("Mini Recycle Bin in the tray"), tr("Right-click to open, double-click to empty"), cfg.general.mini_bin, |c| c.general.mini_bin ^= true);
+                }
+                Island::Apps => {
+                    l.section(tr("Apps"));
+                    l.toggle(tr("Magnify icons"), "", cfg.bar.magnify, |c| c.bar.magnify ^= true);
+                    l.toggle(tr("Show names while pointing"), "", cfg.bar.labels, |c| c.bar.labels ^= true);
+                    for id in &cfg.bar.hidden_apps {
+                        let k = id.clone();
+                        l.button(&st.app_name(id), tr("Hidden from the bar"), tr("Show again"), Act::Set(Rc::new(move |c| c.bar.hidden_apps.retain(|x| *x != k))));
+                    }
+                }
+                Island::Github => {
+                    l.section(tr("Accounts"));
+                    l.field("GitHub", tr("Shows public contributions of this user"), Field::Github, tr("User name"));
+                }
+                _ => l.note(tr("No settings yet")),
             }
         }
+        Page::Alignment | Page::Advanced => alignment(l, p == Page::Advanced),
         Page::Home => {
+            l.section(tr("Calendars"));
+            for (i, u) in cfg.feeds.calendars.iter().enumerate() {
+                l.button(
+                    &short_url(u),
+                    tr("Refreshes every half hour"),
+                    tr("Remove"),
+                    Act::Set(Rc::new(move |c| {
+                        if i < c.feeds.calendars.len() {
+                            c.feeds.calendars.remove(i);
+                        }
+                    })),
+                );
+            }
+            l.field(tr("Add a calendar"), tr("Private .ics address from Google, Outlook or Apple"), Field::Calendar, "https://…");
+            l.toggle(tr("Scroll long titles"), "", cfg.look.marquee, |c| c.look.marquee ^= true);
+            l.toggle(tr("Colour from the album cover"), "", cfg.look.album_colour, |c| c.look.album_colour ^= true);
             l.section(tr("What the pill opens"));
             l.toggle(tr("Music"), "", cfg.home.media, |c| c.home.media ^= true);
             l.toggle(tr("Timer and focus"), "", cfg.home.timer, |c| c.home.timer ^= true);
@@ -352,6 +441,7 @@ fn rows(l: &mut List, p: Page) {
             l.pick(tr("Length"), "", picks!(cfg.home.focus_minutes, home.focus_minutes; "15" => 15, "25" => 25, "45" => 45, "60" => 60, "90" => 90));
         }
         Page::Search => {
+            l.toggle(tr("Open search at the Windows icon"), "", cfg.bar.start_at_icon, |c| c.bar.start_at_icon ^= true);
             l.section(tr("Search"));
             l.pick(
                 tr("Search the web with"),
@@ -471,12 +561,12 @@ fn rows(l: &mut List, p: Page) {
             );
             l.pick(tr("Numbers and rings show"), "", picks!(cfg.ai.count, ai.count; tr("What is left") => Count::Left, tr("What is used") => Count::Used));
             l.pick(tr("Which limit"), "", picks!(cfg.ai.number, ai.number; tr("The most used") => Number::Fullest, tr("Session") => Number::Session, tr("Week") => Number::Week));
-            let on = cfg.bar.order.contains(&Island::Ai);
-            l.switch(tr("Show this island"), "", on, Act::Set(Rc::new(move |c| if on { c.bar.order.retain(|x| *x != Island::Ai) } else { c.bar.order.push(Island::Ai) })));
             l.section(tr("Notifications"));
             l.toggle(tr("Tell me about my limits"), tr("When one is nearly used up, and when it is back"), cfg.ai.warn, |c| c.ai.warn ^= true);
         }
         Page::Feeds => {
+            l.pick(tr("Clock"), "", picks!(cfg.general.clock, general.clock; tr("Automatic") => Clock::Auto, "24 h" => Clock::H24, "12 h" => Clock::H12));
+            l.toggle(tr("Week starts on Monday"), "", cfg.general.week_starts_monday, |c| c.general.week_starts_monday ^= true);
             l.section(tr("Weather"));
             match &cfg.weather.town {
                 Some(t) => l.button(&t.name, &t.region, tr("Remove"), Act::Set(Rc::new(|c| c.weather.town = None))),
@@ -488,22 +578,6 @@ fn rows(l: &mut List, p: Page) {
                 }
             }
             l.pick(tr("Units"), "", picks!(cfg.weather.units, weather.units; "°C" => Units::Celsius, "°F" => Units::Fahrenheit));
-            l.section(tr("Calendars"));
-            for (i, u) in cfg.feeds.calendars.iter().enumerate() {
-                l.button(
-                    &short_url(u),
-                    tr("Refreshes every half hour"),
-                    tr("Remove"),
-                    Act::Set(Rc::new(move |c| {
-                        if i < c.feeds.calendars.len() {
-                            c.feeds.calendars.remove(i);
-                        }
-                    })),
-                );
-            }
-            l.field(tr("Add a calendar"), tr("Private .ics address from Google, Outlook or Apple"), Field::Calendar, "https://…");
-            l.section(tr("Accounts"));
-            l.field("GitHub", tr("Shows public contributions of this user"), Field::Github, tr("User name"));
         }
         Page::Privacy => {
             l.section(tr("What stays here"));

@@ -98,11 +98,12 @@ pub enum Island {
     Github,
     ScreenTime,
     Wallpaper,
+    Settings,
 }
 
 impl Island {
     pub const ALL: &'static [Island] =
-        &[Island::Tray, Island::Status, Island::Pill, Island::Apps, Island::Memory, Island::Cpu, Island::Disk, Island::Network, Island::Ai, Island::Github, Island::ScreenTime, Island::Wallpaper];
+        &[Island::Tray, Island::Status, Island::Pill, Island::Apps, Island::Memory, Island::Cpu, Island::Disk, Island::Network, Island::Ai, Island::Github, Island::ScreenTime, Island::Wallpaper, Island::Settings];
     /// The pill and the apps are the bar itself; the rest can be switched off.
     pub fn fixed(self) -> bool {
         matches!(self, Island::Pill | Island::Apps | Island::Status)
@@ -171,6 +172,8 @@ pub struct Look {
 #[serde(default)]
 pub struct Bar {
     pub edge: Edge,
+    pub edges: BTreeMap<Island, Edge>,
+    pub start_at_icon: bool,
     pub order: Vec<Island>,
     pub tray_size: Size,
     pub hidden_tiles: Vec<QuickTile>,
@@ -304,6 +307,24 @@ impl Default for Look {
     }
 }
 impl Bar {
+    pub fn drop_row(&mut self, i: Island, edge: Edge, other: Option<Island>, after: bool) {
+        if !self.order.contains(&i) || other.is_some_and(|o| o == i || !self.order.contains(&o) || self.edge_of(o) != edge) {
+            return;
+        }
+        self.order.retain(|&x| x != i);
+        let at = other.and_then(|o| self.order.iter().position(|&x| x == o)).map_or(0, |index| index + usize::from(after));
+        self.order.insert(at, i);
+        self.edges.insert(i, edge);
+    }
+
+    pub fn edge_of(&self, i: Island) -> Edge {
+        self.edges.get(&i).copied().unwrap_or(self.edge)
+    }
+
+    pub fn occupied(&self, edge: Edge) -> bool {
+        self.order.iter().any(|&i| !(self.hide_pill && i == Island::Pill) && self.edge_of(i) == edge)
+    }
+
     /// A bar that can slide away always floats over the work area.
     pub fn reserves_space(&self) -> bool {
         self.hide == Hide::Never && self.reserve_space
@@ -312,7 +333,7 @@ impl Bar {
     /// Keep a hidden pill in its slot when two visible neighbours trade places.
     pub fn neighbour(&self, island: Island, earlier: bool) -> Option<Island> {
         let at = self.order.iter().position(|i| *i == island)?;
-        let same = |i: &&Island| (!self.hide_pill || **i != Island::Pill) && self.align(**i) == self.align(island);
+        let same = |i: &&Island| (!self.hide_pill || **i != Island::Pill) && self.edge_of(**i) == self.edge_of(island) && self.align(**i) == self.align(island);
         if earlier {
             self.order[..at].iter().rev().find(same).copied()
         } else {
@@ -338,6 +359,8 @@ impl Default for Bar {
         use Island::*;
         Self {
             edge: Edge::Bottom,
+            edges: BTreeMap::new(),
+            start_at_icon: false,
             tray_size: Size::Normal,
             hidden_tiles: vec![],
             hide_pill: false,
@@ -482,6 +505,24 @@ mod tests {
     }
 
     #[test]
+    fn dragging_between_and_within_rows_preserves_alignment() {
+        use Island::*;
+        let mut b = Bar::default();
+        b.order = vec![Status, Pill, Apps];
+        b.hide_pill = true;
+        b.alignment.insert(Pill, BarAlign::Right);
+        b.drop_row(Pill, Edge::Top, None, false);
+        b.drop_row(Apps, Edge::Top, Some(Pill), true);
+        assert_eq!(b.order, [Pill, Apps, Status]);
+        b.drop_row(Apps, Edge::Top, Some(Pill), false);
+        assert_eq!(b.order, [Apps, Pill, Status]);
+        assert_eq!(b.align(Pill), BarAlign::Right);
+        assert_eq!(b.edge_of(Apps), Edge::Top);
+        assert_eq!(b.edge_of(Status), Edge::Bottom);
+        assert!(b.hide_pill);
+    }
+
+    #[test]
     fn order_skips_hidden_islands_and_other_groups() {
         use Island::*;
         let mut c = Config::default();
@@ -499,6 +540,8 @@ mod tests {
     #[test]
     fn round_trip() {
         let mut c = Config::default();
+        c.bar.edges.insert(Island::Apps, Edge::Top);
+        c.bar.start_at_icon = true;
         c.bar.tray_size = Size::Large;
         c.bar.hidden_tiles = vec![QuickTile::Focus, QuickTile::Cast];
         c.bar.hide_pill = true;
