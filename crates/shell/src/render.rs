@@ -79,7 +79,7 @@ pub fn run(args: &[String]) -> Result<()> {
 }
 
 fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
-    let page = |s: &str| Page::ALL.into_iter().find(|p| format!("{p:?}").to_lowercase() == s);
+    let page = |s: &str| Page::ALL.into_iter().chain([Page::Home, Page::Ai, Page::Alignment, Page::Advanced, Page::Feeds, Page::Search]).find(|p| format!("{p:?}").to_lowercase() == s);
     let island = |s: &str| Island::ALL.iter().copied().find(|i| format!("{i:?}").to_lowercase() == s);
     Some(vec![match name {
         "bar" => return Some(vec![]),
@@ -161,7 +161,7 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
         "welcome1" => What::Welcome(1),
         "welcome2" => What::Welcome(2),
         _ => match name.split_once('-') {
-            Some(("settings", p)) => What::Settings(page(p)?),
+            Some(("settings", p)) => What::Settings(page(p).or_else(|| island(p).map(Page::Item))?),
             Some(("widget", i)) => What::Widget(island(i)?),
             Some(("pill", mode)) => {
                 if mode != "music" {

@@ -1,7 +1,7 @@
 //! The mouse and the keyboard.
 use crate::acts::At;
 use crate::app::{App, Tick};
-use crate::overlay::{Cargo, Panel, Side, Slot};
+use crate::overlay::{Cargo, Panel, Slot};
 use crate::state::*;
 use crate::surface::{Place, Poke};
 use crate::ui::Role;
@@ -39,6 +39,7 @@ pub enum Grab {
     /// An app being moved along the bar.
     App(String, isize),
     Island(Island),
+    Row(Island),
     /// A window hanging on the pointer by its picture.
     Window,
 }
@@ -85,11 +86,12 @@ impl App {
     fn at_the_edge(&mut self, n: usize) {
         // What is full screen has the edge to itself: a video has buttons there, and in a game the
         // pointer goes anywhere without being seen.
-        if self.screens[n].side == Side::Here || self.waiting(Tick::Reveal) || self.covered.contains(&self.screens[n].m.id) {
+        let edge = self.pointer_edge(&self.screens[n]);
+        if !self.screens[n].side.hidden_at(edge) || self.waiting(Tick::Reveal) || self.covered.contains(&self.screens[n].m.id) {
             return;
         }
         let x = self.screens[n].point(self.last.0 - self.screens[n].m.x, 0).0;
-        self.screens[n].touched(&self.st, self.motion, x);
+        self.screens[n].touched(edge, self.motion, x);
         self.after(Tick::Reveal, 30);
     }
     fn moved(&mut self, h: isize, x: i32, y: i32) {
@@ -126,6 +128,16 @@ impl App {
                     return;
                 }
                 match (slot, drag.clone()) {
+                    (Slot::Sheet, _) if far > APP_DRAG => {
+                        let place = *place;
+                        if let Some(i) = self.screens[n].spot(Slot::Sheet, place).and_then(|(s, _)| s.island) {
+                            self.feel(n, Slot::Sheet, place, None);
+                            self.grab = Grab::Row(i);
+                            self.st.moving_row = Some(i);
+                            self.st.row_target = self.row_at(n, x, y);
+                            self.dirty |= topic::VIEW;
+                        }
+                    }
                     (Slot::Bar(Island::Apps), Some(key)) if far > APP_DRAG => {
                         let place = *place;
                         self.hide_tip();
@@ -165,6 +177,13 @@ impl App {
             Grab::Text(f, slot) => {
                 let (f, slot) = (*f, *slot);
                 self.place_caret(n, slot, f, x, true);
+            }
+            Grab::Row(_) => {
+                let target = self.row_at(n, x, y);
+                if self.st.row_target != target {
+                    self.st.row_target = target;
+                    self.dirty |= topic::VIEW;
+                }
             }
             Grab::App(..) => self.drag_app(n, x),
             Grab::Island(i) => {
@@ -412,6 +431,18 @@ impl App {
         }
     }
 
+    fn row_at(&self, n: usize, x: f32, y: f32) -> Option<RowTarget> {
+        let s = self.screens[n].surface(Slot::Sheet)?;
+        if s.what != What::Settings(Page::Advanced) { return None; }
+        s.page.row_target(x - s.rect.x, y - s.rect.y)
+    }
+
+    fn clear_row(&mut self) {
+        self.st.moving_row = None;
+        self.st.row_target = None;
+        self.dirty |= topic::VIEW;
+    }
+
     fn release(&mut self, h: isize, button: Button, x: i32, y: i32) {
         let Some(n) = self.index(h) else { return };
         if matches!(self.grab, Grab::Window) {
@@ -462,6 +493,12 @@ impl App {
                 self.feel(n, slot, place, None);
             }
             Grab::Slide(s, ..) => self.slide_end(&s),
+            Grab::Row(i) => {
+                self.clear_row();
+                if let Some(t) = self.row_at(n, x, y).filter(|t| button == Button::Left && t.row != Some(i)) {
+                    self.set(|c| c.bar.drop_row(i, t.edge, t.row, t.after));
+                }
+            }
             Grab::App(id, _) => self.drop_app(n, &id),
             Grab::Island(..) => {
                 self.shown.held = None;
@@ -486,6 +523,7 @@ impl App {
                 }
             }
             Grab::Slide(s, ..) => self.slide_end(&s),
+            Grab::Row(_) => self.clear_row(),
             Grab::App(id, win) => {
                 if let Some(n) = self.index(win) {
                     self.drop_app(n, &id);

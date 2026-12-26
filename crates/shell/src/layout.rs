@@ -53,16 +53,31 @@ fn arrange(items: &[Item<Island>], bar: &Bar, width: f32) -> Vec<Placed<Island>>
 /// Places in units of the interface, on a screen of `w`×`h` such units. Fills in `ctx.apps`.
 /// `grown`: an island that has turned into a panel of that size; the others make room for it.
 pub fn islands(st: &State, sh: &Shared, ctx: &mut Ctx, grown: Option<(Island, (f32, f32))>) -> Vec<(Island, Rect)> {
-    let order = &st.cfg.bar.order;
+    split(st, sh, ctx, grown, false)
+}
+
+pub fn split(st: &State, sh: &Shared, ctx: &mut Ctx, grown: Option<(Island, (f32, f32))>, preview: bool) -> Vec<(Island, Rect)> {
+    let mut result = Vec::new();
+    for edge in Edge::ALL.iter().copied() {
+        let order: Vec<_> = st.cfg.bar.order.iter().copied().filter(|&i| st.cfg.bar.edge_of(i) == edge).collect();
+        if order.is_empty() { continue; }
+        let mut local = *ctx;
+        result.extend(edge_row(st, sh, &mut local, grown.filter(|(i, _)| order.contains(i)), &order, edge, preview));
+        if order.contains(&Island::Apps) { ctx.apps = local.apps; }
+    }
+    result
+}
+
+fn edge_row(st: &State, sh: &Shared, ctx: &mut Ctx, grown: Option<(Island, (f32, f32))>, order: &[Island], edge: Edge, preview: bool) -> Vec<(Island, Rect)> {
     let mid = order.iter().position(|i| *i == Island::Pill).unwrap_or(0);
     let mut items: Vec<_> = order.iter().map(|i| Item { kind: *i, w: if *i == Island::Apps { 0.0 } else { bar::size(st, sh, *ctx, *i).0 } }).collect();
     // A hidden pill still anchors Start and the other panels opened by a key.
-    if st.cfg.bar.hide_pill && !matches!(grown, Some((Island::Pill, _))) {
+    if !preview && st.cfg.bar.hide_pill && !matches!(grown, Some((Island::Pill, _))) {
         items.retain(|i| i.kind != Island::Pill);
     }
     // The apps take what the others leave.
     let n = st.tasks.len();
-    loop {
+    while order.contains(&Island::Apps) {
         let others: f32 = items.iter().filter(|i| i.kind != Island::Apps).map(|i| i.w + GAP).sum();
         let (least, room) = (10.0 + bar::SLOT, ctx.w - MARGIN * 2.0 - others);
         ctx.apps = fit_apps(n, bar::SLOT, least, room);
@@ -89,7 +104,7 @@ pub fn islands(st: &State, sh: &Shared, ctx: &mut Ctx, grown: Option<(Island, (f
         };
         placed = grow(&placed, i, s.0, hold, ctx.w, GAP, MARGIN);
     }
-    let bottom = st.cfg.bar.edge == Edge::Bottom;
+    let bottom = edge == Edge::Bottom;
     let line = if bottom { ctx.h - MARGIN - bar::PILL_H / 2.0 } else { MARGIN + bar::PILL_H / 2.0 };
     let place = |p: Placed<Island>| {
         let rest = if p.kind == Island::Pill { bar::PILL_H } else { bar::H };
@@ -105,15 +120,15 @@ pub fn islands(st: &State, sh: &Shared, ctx: &mut Ctx, grown: Option<(Island, (f
 }
 
 /// A panel of size `s` that floats next to `from`, away from the edge.
-pub fn above(st: &State, ctx: Ctx, from: Rect, s: (f32, f32), gap: f32) -> Rect {
+pub fn above(_st: &State, ctx: Ctx, from: Rect, s: (f32, f32), gap: f32) -> Rect {
     let x = (from.cx() - s.0 / 2.0).clamp(MARGIN, (ctx.w - s.0 - MARGIN).max(MARGIN));
     let bottom = ctx.h - MARGIN - bar::PILL_H;
-    let y = if st.cfg.bar.edge == Edge::Bottom { from.y.min(bottom + 3.0) - gap - s.1 } else { from.bottom().max(MARGIN + bar::PILL_H - 3.0) + gap };
+    let y = if from.cy() >= ctx.h / 2.0 { from.y.min(bottom + 3.0) - gap - s.1 } else { from.bottom().max(MARGIN + bar::PILL_H - 3.0) + gap };
     rect(x, y.clamp(MARGIN, (ctx.h - s.1 - MARGIN).max(MARGIN)), s.0, s.1)
 }
 /// A menu at a point: beside the pointer, or next to the bar, never off the screen.
 pub fn at(st: &State, ctx: Ctx, x: f32, y: f32, s: (f32, f32)) -> Rect {
-    let bottom = st.cfg.bar.edge == Edge::Bottom;
+    let bottom = y >= ctx.h / 2.0;
     if if bottom { y > ctx.h - STRIP } else { y < STRIP } {
         return above(st, ctx, rect(x, if bottom { ctx.h - STRIP } else { STRIP }, 0.0, 0.0), s, 4.0);
     }
@@ -153,6 +168,24 @@ mod tests {
             }
         }
     }
+    #[test]
+    fn split_edges_preview_and_restore_hidden_pill() {
+        let (mut ctx, mut st) = screen(1280.0, 720.0);
+        let sh = shared();
+        st.cfg.bar.hide_pill = true;
+        st.cfg.bar.edges.insert(Island::Pill, Edge::Top);
+        assert!(!st.cfg.bar.occupied(Edge::Top));
+        let preview = split(&st, &sh, &mut ctx, None, true);
+        assert!(preview.iter().any(|(i, r)| *i == Island::Pill && r.y < STRIP));
+        assert!(preview.iter().any(|(i, r)| *i == Island::Apps && r.y > 600.0));
+        assert!(!split(&st, &sh, &mut ctx, None, false).iter().any(|p| p.0 == Island::Pill));
+        st.cfg.bar.edges.insert(Island::Apps, Edge::Top);
+        assert!(Edge::ALL.iter().all(|&e| st.cfg.bar.occupied(e)));
+        let row = islands(&st, &sh, &mut ctx, None);
+        let apps = row.iter().find(|p| p.0 == Island::Apps).unwrap().1;
+        assert!(above(&st, ctx, apps, (400.0, 350.0), 10.0).y >= apps.bottom());
+    }
+
     #[test]
     fn a_hidden_pill_can_still_open_start() {
         let sh = shared();
