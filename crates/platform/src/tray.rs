@@ -159,11 +159,46 @@ fn forward(m: u32, w: WPARAM, l: LPARAM) -> LRESULT {
     LRESULT(out as isize)
 }
 
+// ITaskbarList::HrInit looks up this property on the first Shell_TrayWnd.
+// Keep Explorer's actual task list as the endpoint even while our notification
+// host is in front. Explorer can replace the child without replacing the bar.
+const TASKBAND: PCWSTR = w!("TaskbandHWND");
+
+fn mirror_taskband(host: HWND, bar: Option<HWND>) {
+    unsafe {
+        let current = GetPropW(host, TASKBAND);
+        let next = bar.and_then(|bar| {
+            let band = GetPropW(bar, TASKBAND);
+            (!band.is_invalid() && IsChild(bar, HWND(band.0)).as_bool()).then_some(band)
+        });
+        if next == Some(current) { return; }
+        if !current.is_invalid() {
+            let _ = RemovePropW(host, TASKBAND);
+        }
+        if let Some(band) = next {
+            let _ = SetPropW(host, TASKBAND, Some(band));
+        }
+    }
+}
+
+fn taskbar_created() -> u32 {
+    static MESSAGE: std::sync::OnceLock<u32> = std::sync::OnceLock::new();
+    *MESSAGE.get_or_init(|| unsafe { RegisterWindowMessageW(w!("TaskbarCreated")) })
+}
+
 const RAISE: usize = 1;
 
 unsafe extern "system" fn proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT {
     unsafe {
         match m {
+            WM_CREATE => {
+                mirror_taskband(h, explorer());
+                LRESULT(0)
+            }
+            _ if m >= 0xc000 && m == taskbar_created() => {
+                mirror_taskband(h, explorer());
+                LRESULT(0)
+            }
             WM_COPYDATA => {
                 let c = &*(l.0 as *const COPYDATASTRUCT);
                 let through = forward(m, w, l);
@@ -195,6 +230,7 @@ unsafe extern "system" fn proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT
                 ok
             }
             WM_TIMER => {
+                mirror_taskband(h, explorer());
                 // Explorer raises its own window now and then; whoever is in front gets the icons.
                 if FindWindowW(w!("Shell_TrayWnd"), None).is_ok_and(|f| f != h) {
                     let _ = SetWindowPos(h, Some(HWND_TOPMOST), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
@@ -215,6 +251,7 @@ unsafe extern "system" fn proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT
                 LRESULT(0)
             }
             WM_DESTROY => {
+                mirror_taskband(h, None);
                 PostQuitMessage(0);
                 LRESULT(0)
             }
@@ -243,7 +280,7 @@ pub fn start(post: Post<Event>) {
         let _ = SetWindowPos(h, Some(HWND_TOPMOST), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
         WINDOW.store(id(h), Relaxed);
         SetTimer(Some(h), RAISE, 2000, None);
-        let _ = SendNotifyMessageW(HWND_BROADCAST, RegisterWindowMessageW(w!("TaskbarCreated")), WPARAM(0), LPARAM(0));
+        let _ = SendNotifyMessageW(HWND_BROADCAST, taskbar_created(), WPARAM(0), LPARAM(0));
         let mut m = MSG::default();
         while GetMessageW(&mut m, None, 0, 0).as_bool() {
             DispatchMessageW(&m);
@@ -329,6 +366,37 @@ pub fn double_click_time() -> std::time::Duration {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn taskbar_clients_follow_explorer_restarts_and_rebuilt_task_lists() {
+        unsafe {
+            let root = || CreateWindowExW(WS_EX_TOOLWINDOW, w!("Static"), None, WS_POPUP, 0, 0, 0, 0, None, None, None, None).unwrap();
+            let child = |parent| CreateWindowExW(Default::default(), w!("Static"), None, WS_CHILD, 0, 0, 0, 0, Some(parent), None, None, None).unwrap();
+            let host = root();
+            for _ in 0..2 {
+                let bar = root();
+                for _ in 0..2 {
+                    let band = child(bar);
+                    SetPropW(bar, TASKBAND, Some(HANDLE(band.0))).unwrap();
+                    mirror_taskband(host, Some(bar));
+                    assert_eq!(GetPropW(host, TASKBAND).0, band.0);
+                    DestroyWindow(band).unwrap();
+                    mirror_taskband(host, Some(bar));
+                    assert!(GetPropW(host, TASKBAND).is_invalid());
+                }
+                SetPropW(bar, TASKBAND, Some(HANDLE(host.0))).unwrap();
+                mirror_taskband(host, Some(bar));
+                assert!(GetPropW(host, TASKBAND).is_invalid());
+                let band = child(bar);
+                SetPropW(bar, TASKBAND, Some(HANDLE(band.0))).unwrap();
+                mirror_taskband(host, Some(bar));
+                DestroyWindow(bar).unwrap();
+                mirror_taskband(host, None);
+                assert!(GetPropW(host, TASKBAND).is_invalid());
+            }
+            DestroyWindow(host).unwrap();
+        }
+    }
+
     fn wire(what: u32, uid: u32, flags: u32, tip: &str) -> Vec<u8> {
         let mut b = vec![0u8; 8 + 956];
         let mut put = |at: usize, v: u32| b[at..at + 4].copy_from_slice(&v.to_le_bytes());
