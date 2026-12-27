@@ -378,6 +378,11 @@ impl Glass {
     pub fn pop_out(&self, time: Duration) -> Result<()> {
         self.shrink(None, time)
     }
+    pub fn fade_in_place(&self, time: Duration) -> Result<()> {
+        let r = self.target().rect;
+        self.root.SetCenterPoint(Vector3 { X: r.cx(), Y: r.cy(), Z: 0.0 })?;
+        self.pop_out(time)
+    }
     pub fn shrink(&self, to: Option<(f32, f32)>, time: Duration) -> Result<()> {
         if time.is_zero() || !self.visible() {
             return self.hide();

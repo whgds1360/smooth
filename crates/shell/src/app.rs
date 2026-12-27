@@ -178,6 +178,7 @@ pub struct App {
     pub hover: Option<(isize, Slot, Option<Place>)>,
     /// Where it is, on which input window.
     pub pointer: Option<(isize, f32, f32)>,
+    pub dismissed_preview_at: Option<(i32, i32)>,
     /// Where the last event had it, on the desktop.
     pub last: (i32, i32),
     /// Cursor position when the switcher opened; hover selection waits until it moves.
@@ -243,6 +244,23 @@ pub fn file(name: &str) -> PathBuf {
     util::data_dir().join(name)
 }
 
+fn preview_empty(panel: Option<&What>, owners: &HashMap<isize, String>) -> bool {
+    matches!(panel, Some(What::Windows(id)) if !owners.values().any(|owner| owner == id))
+}
+
+#[test]
+fn dismiss_only_the_last_window_of_the_previewed_app() {
+    let panel = What::Windows("Steam".into());
+    let mut owners = HashMap::from([(1, "Steam".into()), (2, "Steam".into()), (3, "Browser".into())]);
+    owners.remove(&1);
+    assert!(!preview_empty(Some(&panel), &owners));
+    owners.remove(&2);
+    assert!(preview_empty(Some(&panel), &owners));
+    assert!(!preview_empty(Some(&What::Start), &owners));
+    assert!(!preview_empty(None, &owners));
+    assert!(preview_empty(Some(&panel), &HashMap::new()));
+}
+
 impl App {
     fn new(run: Run, host: isize) -> Result<App> {
         let _ = std::fs::create_dir_all(util::data_dir());
@@ -290,6 +308,7 @@ impl App {
             agents_at: None,
             hover: None,
             pointer: None,
+            dismissed_preview_at: None,
             last: (0, 0),
             switch_cursor: None,
             turned: 0,
@@ -1456,6 +1475,14 @@ impl App {
         }
         st.attention.retain(|h| owner.contains_key(h));
         (st.wins, st.owner, st.tasks) = (list, owner, tasks);
+        // A pinned task survives its last window. Use the same owners as
+        // the preview, and wait for Windows to confirm the close.
+        if preview_empty(self.panel(), &self.st.owner) {
+            self.cancel(Tick::Tip);
+            self.cancel(Tick::Unhover);
+            self.dismissed_preview_at = Some(self.pointer());
+            self.close(false);
+        }
         self.activated();
         if let Some(p) = &self.passing {
             if let Some(h) = self.st.wins.iter().find(|w| !w.minimized && !p.known.contains(&w.hwnd)).map(|w| w.hwnd) {

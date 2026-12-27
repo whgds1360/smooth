@@ -270,6 +270,11 @@ impl App {
     pub fn point(&mut self, n: usize, at: Option<(f32, f32)>) {
         let win = self.screens[n].input;
         let hit = at.and_then(|(x, y)| self.screens[n].hit(&self.st, x, y)).map(|(s, p)| (win, s, p));
+        // A neighbouring icon can slide under a stationary pointer.
+        if self.dismissed_preview_at.is_some_and(|p| p != self.pointer()) {
+            self.dismissed_preview_at = None;
+        }
+        let hit = hit.filter(|(_, slot, _)| self.dismissed_preview_at.is_none() || *slot != Slot::Bar(Island::Apps));
         self.pointer = at.map(|(x, y)| (win, x, y));
         let over_apps = matches!(hit, Some((_, Slot::Bar(Island::Apps), _)));
         if hit == self.hover {

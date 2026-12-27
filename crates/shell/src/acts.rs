@@ -140,7 +140,7 @@ impl App {
             }
             Act::CloseWindow(h) => {
                 wins::close(h);
-                self.after(Tick::Windows, 200);
+                self.after(Tick::Windows, 40);
             }
 
             Act::MicMute => {

@@ -575,6 +575,8 @@ impl Overlay {
                     }
                     if let Some((x, y)) = origin(&s.what) {
                         s.glass.shrink(Some((x * self.scale, y * self.scale)), motion.popover().mul_f32(1.3))?;
+                    } else if matches!(s.what, What::Windows(_)) {
+                        s.glass.fade_in_place(motion.popover())?;
                     } else {
                         s.glass.pop_out(motion.popover().mul_f32(0.8))?;
                     }
