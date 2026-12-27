@@ -20,7 +20,8 @@ jobs:
       - name: The tag, the program and the changelog agree
         run: |
           v="${TAG#v}"
-          grep -qx "version = \"$v\"" Cargo.toml
+          cargo_v=$(echo "$v" | sed -E 's/^([0-9]+[.][0-9]+[.][0-9]+)[.]([0-9]+)$/\1+\2/')
+          grep -Fxq "version = \"$cargo_v\"" Cargo.toml
           awk -v v="$v" '/^## /{on = ($2 == v)} on && !/^## /' CHANGELOG.md > notes.md
           grep -q '[^[:space:]]' notes.md
       - run: rustup update stable --no-self-update && rustup default stable
