@@ -315,6 +315,7 @@ fn rows(l: &mut List, p: Page) {
             l.pick(tr("Language"), "", picks!(cfg.general.language, general.language; tr("Automatic") => Lang::Auto, "English" => Lang::En, "Polski" => Lang::Pl, "Русский" => Lang::Ru));
             l.field(tr("What to call you"), "", Field::Name, st.user.split(' ').next().unwrap_or(""));
             l.scale(tr("Size"), cfg.general.size, Slide::Scale);
+            l.toggle(tr("Window previews"), "", cfg.general.window_previews, |c| c.general.window_previews ^= true);
             l.toggle(tr("Show percentages on sliders"), "", cfg.general.slider_percent, |c| c.general.slider_percent ^= true);
             l.section("Windows");
             l.switch(tr("Start with Windows"), "", st.autostart, Act::Autostart(!st.autostart));
@@ -366,7 +367,7 @@ fn rows(l: &mut List, p: Page) {
             l.toggle(tr("On every screen"), "", cfg.bar.all_screens, |c| c.bar.all_screens ^= true);
             l.pick(
                 tr("Hide by itself"),
-                tr("Touch the edge of the screen to bring it back"),
+                "",
                 picks!(cfg.bar.hide, bar.hide; tr("Never") => Hide::Never, tr("When in the way") => Hide::Covered, tr("Always") => Hide::Always),
             );
             match cfg.bar.hide {
@@ -374,9 +375,15 @@ fn rows(l: &mut List, p: Page) {
                 Hide::Covered => l.note(tr("The bar leaves while a window reaches it. The pill still comes out for notifications, codes and the volume.")),
                 Hide::Always => l.note(tr("The pill still comes out for notifications, codes and the volume.")),
             }
-            l.section(tr("Islands"));
+            if cfg.bar.hide != Hide::Never {
+                l.note(tr("Touch the edge of the screen to bring it back"));
+            }
+            l.section(tr("Main islands"));
             l.note(tr("Drag islands along the bar to arrange them."));
-            for i in std::iter::once(Island::Settings).chain(Island::ALL.iter().copied().filter(|&i| i != Island::Settings)) {
+            let main = [Island::Apps, Island::Status, Island::Tray, Island::Settings];
+            let extra = Island::ALL.iter().copied().filter(|i| !main.contains(i));
+            for (index, i) in main.into_iter().chain(extra).enumerate() {
+                if index == main.len() { l.section(tr("Additional islands")); }
                 let title = island_name(i);
                 let page = match i {
                     Island::Status => Page::Feeds,
@@ -615,6 +622,7 @@ fn rows(l: &mut List, p: Page) {
                 l.ui.spot(row, name, ROW_RADIUS, Act::None).status_group = Some(group);
             }
             l.section(tr("Clock and status"));
+            l.toggle(tr("Keyboard language"), "", cfg.bar.show_language, |c| c.bar.show_language ^= true);
             l.toggle(tr("Show date"), "", cfg.bar.show_date, |c| c.bar.show_date ^= true);
             l.toggle(tr("Show album cover"), "", cfg.bar.show_cover, |c| c.bar.show_cover ^= true);
 

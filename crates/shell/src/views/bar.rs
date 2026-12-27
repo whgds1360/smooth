@@ -297,11 +297,12 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
                     }
                     StatusGroup::System => {
                         let now = format!("{}, {}", if st.net.name.is_empty() { tr("Not connected") } else { &st.net.name }, percent(st.sound.volume));
+                        if st.cfg.bar.show_language && !st.language_label.is_empty() {
+                            chunk(f, tr("Keyboard language"), st.language_label.clone(), Act::NextLanguage, &mut |f| {
+                                f.add(28.0, |ui, r| ui.center(&st.language_label, r, 12.0, 600, c.text));
+                            });
+                        }
                         chunk(f, tr("Quick settings"), now, Act::Toggle(What::Quick(Quick::Main)), &mut |f| {
-                            if !st.in_use.microphone.is_empty() {
-                                f.icon(g::MIC, 13.0, c.warn);
-                                f.gap(7.0);
-                            }
                             if !st.in_use.camera.is_empty() {
                                 f.icon(g::CAMERA, 13.0, c.good);
                                 f.gap(7.0);

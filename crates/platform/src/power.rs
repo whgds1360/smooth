@@ -76,6 +76,11 @@ pub struct Plan {
     pub name: String,
     pub active: bool,
 }
+const ULTIMATE: u128 = 0xe9a42b02_d5df_448d_aa00_03f14749eb61;
+pub fn supports_modes(plans: &[Plan]) -> bool {
+    plans.iter().any(|p| p.active && p.id == 0x381b4222_f694_41f0_9685_ff5bb260df2e)
+}
+
 pub fn plans() -> Vec<Plan> {
     unsafe {
         let mut p = std::ptr::null_mut();
@@ -97,11 +102,28 @@ pub fn plans() -> Vec<Plan> {
                 out.push(Plan { id: g.to_u128(), name: crate::util::text(&b), active: g == active });
             }
         }
+        let template = GUID::from_u128(ULTIMATE);
+        let (mut buf, mut len) = ([0u16; 256], 512u32);
+        if PowerReadFriendlyName(None, Some(&template), None, None, Some(buf.as_mut_ptr() as _), &mut len).is_ok() {
+            let name = crate::util::text(&buf);
+            if !name.is_empty() && !out.iter().any(|p| p.id == ULTIMATE || p.name == name) {
+                out.push(Plan { id: ULTIMATE, name, active: false });
+            }
+        }
         out
     }
 }
 pub fn set_plan(id: u128) -> bool {
-    unsafe { PowerSetActiveScheme(None, Some(&GUID::from_u128(id))).is_ok() }
+    unsafe {
+        let g = GUID::from_u128(id);
+        if PowerSetActiveScheme(None, Some(&g)).is_ok() { return true; }
+        if id != ULTIMATE { return false; }
+        let mut copy = std::ptr::null_mut();
+        if PowerDuplicateScheme(None, &g, &mut copy).is_err() || copy.is_null() { return false; }
+        let ok = PowerSetActiveScheme(None, Some(copy)).is_ok();
+        let _ = LocalFree(Some(HLOCAL(copy as _)));
+        ok
+    }
 }
 
 /// One screen whose brightness can be changed, 0–1.

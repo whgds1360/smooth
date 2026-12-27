@@ -189,6 +189,7 @@ pub struct General {
     pub name: String,
     pub size: Size,
     pub slider_percent: bool,
+    pub window_previews: bool,
     pub replace_taskbar: bool,
     pub mini_bin: bool,
     pub win_key: bool,
@@ -245,6 +246,7 @@ pub struct Bar {
     pub tray_rows: usize,
     pub hidden_tiles: Vec<QuickTile>,
     pub show_date: bool,
+    pub show_language: bool,
     pub show_cover: bool,
     pub status_order: Vec<StatusGroup>,
     pub alignment: BTreeMap<Island, BarAlign>,
@@ -342,6 +344,7 @@ impl Default for General {
             name: String::new(),
             size: Size::Normal,
             slider_percent: true,
+            window_previews: true,
             replace_taskbar: true,
             mini_bin: false,
             win_key: true,
@@ -444,6 +447,7 @@ impl Default for Bar {
             tray_rows: 2,
             hidden_tiles: vec![],
             show_date: true,
+            show_language: true,
             show_cover: true,
             status_order: StatusGroup::ALL.to_vec(),
             alignment: BTreeMap::new(),
@@ -601,6 +605,7 @@ mod tests {
         assert_eq!(new.bar.edge_of(Island::Status), Edge::Top);
         assert!(!new.bar.alignment.contains_key(&Island::Pill));
         assert!(new.bar.show_date && new.bar.show_cover);
+        assert!(new.bar.show_language && new.general.window_previews);
     }
 
     #[test]
@@ -669,6 +674,8 @@ mod tests {
         c.bar.tray_size = Size::Large;
         c.general.size = Size::Percent(107);
         c.general.slider_percent = false;
+        c.general.window_previews = false;
+        c.bar.show_language = false;
         c.search.show_pinned = false;
         c.bar.status_order.reverse();
         c.bar.hidden_tiles = vec![QuickTile::Focus, QuickTile::Cast];

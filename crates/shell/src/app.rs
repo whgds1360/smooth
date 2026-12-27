@@ -37,6 +37,7 @@ use windows::Win32::UI::WindowsAndMessaging::*;
 /// Things that happen at a time.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Tick {
+    KeyboardLanguage,
     Drives,
     Minute,
     Second,
@@ -344,7 +345,7 @@ impl App {
         a.wallpaper();
         a.power();
         let now = Instant::now();
-        for t in [Tick::Minute, Tick::Weather, Tick::Calendars, Tick::Github, Tick::Limits, Tick::Agents, Tick::Look] {
+        for t in [Tick::KeyboardLanguage, Tick::Minute, Tick::Weather, Tick::Calendars, Tick::Github, Tick::Limits, Tick::Agents, Tick::Look] {
             a.at(t, now);
         }
         a.after(Tick::Folders, 0);
@@ -543,6 +544,16 @@ impl App {
                 self.power();
                 self.screen_time();
                 self.after(Tick::Minute, (60 - self.st.now.rem_euclid(60)) as u64 * 1000 + 20);
+            }
+            Tick::KeyboardLanguage => {
+                if self.st.cfg.bar.show_language {
+                    let label = smooth_platform::keys::language_label();
+                    if self.st.language_label != label {
+                        self.st.language_label = label;
+                        self.dirty |= topic::CLOCK;
+                    }
+                }
+                self.after(Tick::KeyboardLanguage, 350);
             }
             Tick::Second => {
                 if self.st.timer.as_ref().is_some_and(|t| t.paused.is_none() && t.left().is_zero()) {

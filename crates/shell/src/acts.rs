@@ -309,6 +309,7 @@ impl App {
                 let _ = self.to.audio.send(audio::Cmd::SessionMute(exe, on));
                 self.dirty |= topic::SOUND;
             }
+            Act::NextLanguage => smooth_platform::keys::next_language(),
             Act::Mode(m) => {
                 power::set_mode(m);
                 self.st.mode = power::mode();

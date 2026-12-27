@@ -1,6 +1,32 @@
 //! The keys the shell answers instead of Windows. The hook has a thread to itself: whatever the
 //! rest of the program does, typing stays immediate.
 use crate::Post;
+
+pub fn language_label() -> String {
+    use windows::Win32::Globalization::{GetLocaleInfoW, LOCALE_SABBREVLANGNAME};
+    unsafe {
+        let thread = GetWindowThreadProcessId(GetForegroundWindow(), None);
+        let lang = GetKeyboardLayout(thread).0 as u32 & 0xffff;
+        match lang & 0x3ff {
+            25 => "РУС".into(),
+            9 => "ENG".into(),
+            _ => {
+                let mut buf = [0u16; 16];
+                GetLocaleInfoW(lang, LOCALE_SABBREVLANGNAME, Some(&mut buf));
+                crate::util::text(&buf)
+            }
+        }
+    }
+}
+
+pub fn next_language() {
+    unsafe {
+        let win = GetForegroundWindow();
+        if !win.0.is_null() {
+            let _ = PostMessageW(Some(win), WM_INPUTLANGCHANGEREQUEST, WPARAM(0), LPARAM(1));
+        }
+    }
+}
 use std::cell::RefCell;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering::Relaxed};
 use windows::Win32::Foundation::*;

@@ -165,6 +165,7 @@ pub type Change = Rc<dyn Fn(&mut Config)>;
 #[derive(Clone)]
 pub enum Act {
     ExpandSearch,
+    NextLanguage,
     None,
     Open(What),
     Toggle(What),
@@ -393,6 +394,7 @@ pub struct State {
     pub screens: Vec<os::power::Screen>,
     pub mode: Option<os::power::Mode>,
     pub plans: Vec<os::power::Plan>,
+    pub language_label: String,
     pub in_use: os::privacy::InUse,
 
     pub stats: os::stats::Stats,
@@ -480,6 +482,7 @@ impl State {
             screens: vec![],
             mode: None,
             plans: vec![],
+            language_label: os::keys::language_label(),
             in_use: Default::default(),
             stats: Default::default(),
             cpu: Default::default(),
