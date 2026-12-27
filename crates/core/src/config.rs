@@ -84,7 +84,7 @@ choice!(MotionSpeed { Normal, Relaxed, Snappy });
 choice!(Clock { Auto, H24, H12 });
 choice!(Units { Celsius, Fahrenheit });
 choice!(Lang { Auto, En, Pl, Ru });
-choice!(StatusGroup { Weather, System, Music, Clock });
+choice!(StatusGroup { Weather, Language, System, Music, Clock });
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
@@ -554,6 +554,11 @@ impl Config {
         self.bar.grid_columns = self.bar.grid_columns.clamp(1, 9);
         self.bar.grid_rows = self.bar.grid_rows.clamp(1, 9);
         let mut groups = Vec::new();
+        if !self.bar.status_order.contains(&StatusGroup::Language) {
+            if let Some(i) = self.bar.status_order.iter().position(|g| *g == StatusGroup::System) {
+                self.bar.status_order.insert(i, StatusGroup::Language);
+            }
+        }
         for &group in self.bar.status_order.iter().chain(StatusGroup::ALL) {
             if !groups.contains(&group) { groups.push(group); }
         }
@@ -697,7 +702,14 @@ mod tests {
         }
         c.bar.status_order = vec![StatusGroup::Clock, StatusGroup::Clock];
         c.repair();
-        assert_eq!(c.bar.status_order, [StatusGroup::Clock, StatusGroup::Weather, StatusGroup::System, StatusGroup::Music]);
+        assert_eq!(c.bar.status_order, [StatusGroup::Clock, StatusGroup::Weather, StatusGroup::Language, StatusGroup::System, StatusGroup::Music]);
+        use StatusGroup::*;
+        c.bar.status_order = vec![Music, Clock, System, Weather];
+        c.repair();
+        assert_eq!(c.bar.status_order, [Music, Clock, Language, System, Weather]);
+        c.bar.status_order = vec![Language, Music, Clock, System, Weather];
+        c.repair();
+        assert_eq!(c.bar.status_order, [Language, Music, Clock, System, Weather]);
     }
     #[test]
     fn one_bad_value_costs_one_value() {

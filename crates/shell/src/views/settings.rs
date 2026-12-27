@@ -380,6 +380,7 @@ fn rows(l: &mut List, p: Page) {
             }
             l.section(tr("Main islands"));
             l.note(tr("Drag islands along the bar to arrange them."));
+            l.link(tr("Start and search"), g::RIGHT, Page::Search);
             let main = [Island::Apps, Island::Status, Island::Tray, Island::Settings];
             let extra = Island::ALL.iter().copied().filter(|i| !main.contains(i));
             for (index, i) in main.into_iter().chain(extra).enumerate() {
@@ -411,7 +412,6 @@ fn rows(l: &mut List, p: Page) {
                     })));
                 }
             }
-            l.link(tr("Start and search"), g::RIGHT, Page::Search);
         }
         Page::Item(i) => {
             match i {
@@ -596,6 +596,7 @@ fn rows(l: &mut List, p: Page) {
                 if l.dry { continue; }
                 let (name, glyph) = match group {
                     StatusGroup::Weather => (tr("Weather"), g::GLOBE),
+                    StatusGroup::Language => (tr("Keyboard language"), g::KEYBOARD),
                     StatusGroup::System => (tr("System icons"), g::SPEAKER),
                     StatusGroup::Music => (tr("Music"), g::PLAY),
                     StatusGroup::Clock => (tr("Date and time"), g::CALENDAR),
