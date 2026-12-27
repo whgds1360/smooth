@@ -3,6 +3,12 @@
 What is under a version here becomes the text of its release, and what the program shows before it updates. So it is written for
 those who use Smooth: what they will notice, in plain words.
 
+## 0.4.6
+
+### Smooth для Windows 10 x64
+- Исправлено наложение миниатюры окна на контекстное меню ярлыка. При нажатии правой кнопки мыши предпросмотр закрывается сразу, даже во время анимации.
+- Для обновления с 0.4.5 откройте «О программе» и нажмите «Проверить обновления». Файл для Windows 10 — smooth-windows-10.exe.
+
 ## 0.4.5
 
 ### Smooth для Windows 10 x64

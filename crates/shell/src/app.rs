@@ -1815,6 +1815,12 @@ impl App {
         }
     }
     pub fn open_menu(&mut self, what: What, monitor: isize, x: f32, y: f32) {
+        // Live previews are composited above the menu. Retire the preview
+        // in the same frame so its thumbnail and pending animation are cleared.
+        if matches!(self.panel(), Some(What::Windows(_))) {
+            self.cancel(Tick::Unhover);
+            self.close(false);
+        }
         self.shown.tip = None;
         self.cancel(Tick::Tip);
         self.focus = None;
