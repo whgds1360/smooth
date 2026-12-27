@@ -303,16 +303,21 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
                         }
                     }
                     StatusGroup::System => {
+                        let mic = st.cfg.bar.show_mic && !st.sound.input.id.is_empty();
+                        let mic_color = if st.sound.input.muted { c.dim } else if st.in_use.microphone.is_empty() { c.text } else { c.warn };
                         let now = format!("{}, {}", if st.net.name.is_empty() { tr("Not connected") } else { &st.net.name }, percent(st.sound.volume));
-                        if st.cfg.bar.show_mic && !st.sound.input.id.is_empty() {
+                        if mic && st.cfg.bar.separate_mic {
                             let tip = super::quick::mic_tip(st);
                             chunk(f, tr("Microphone"), tip.clone(), Act::MicMute, &mut |f| {
-                                let color = if st.sound.input.muted { c.dim } else if st.in_use.microphone.is_empty() { c.text } else { c.warn };
-                                f.icon(super::quick::mic_icon(st), 14.0, color);
+                                f.icon(super::quick::mic_icon(st), 14.0, mic_color);
                             });
                             if let Some(s) = f.ui.as_mut().and_then(|ui| ui.out.spots.last_mut()) { s.tip = Some(tip); }
                         }
                         chunk(f, tr("Quick settings"), now, Act::Toggle(What::Quick(Quick::Main)), &mut |f| {
+                            if mic && !st.cfg.bar.separate_mic {
+                                f.icon(super::quick::mic_icon(st), 14.0, mic_color);
+                                f.gap(8.0);
+                            }
                             if !st.in_use.camera.is_empty() {
                                 f.icon(g::CAMERA, 13.0, c.good);
                                 f.gap(7.0);
@@ -327,6 +332,11 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
                                 f.sized(&format!("{}%", b.percent), "88%", 12.5, 400, c.dim);
                             }
                         });
+                        if mic && !st.cfg.bar.separate_mic {
+                            if let Some(s) = f.ui.as_mut().and_then(|ui| ui.out.spots.last_mut()) {
+                                s.tip = Some(super::quick::mic_tip(st));
+                            }
+                        }
                     }
                     StatusGroup::Music => {
                         if let Some(t) = st.track.as_ref().filter(|_| st.cfg.bar.show_cover) {

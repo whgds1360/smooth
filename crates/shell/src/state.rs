@@ -395,6 +395,8 @@ pub struct State {
     pub icons: RefCell<HashMap<String, Option<Rc<Bitmap>>>>,
     pub wanted: RefCell<HashSet<String>>,
 
+    pub swipe: Option<(Rc<Bitmap>, Instant, Duration, f32)>,
+    pub previous_requested: bool,
     pub music_volume: bool,
     pub dismissed: Option<(String, String, String)>,
     pub track: Option<os::media::Track>,
@@ -485,6 +487,8 @@ impl State {
             shortcuts: vec![],
             icons: Default::default(),
             wanted: Default::default(),
+            swipe: None,
+            previous_requested: false,
             music_volume: false,
             dismissed: None,
             track: None,

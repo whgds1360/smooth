@@ -624,6 +624,9 @@ fn rows(l: &mut List, p: Page) {
             }
             l.section(tr("Clock and status"));
             l.toggle(tr("Show microphone"), "", cfg.bar.show_mic, |c| c.bar.show_mic ^= true);
+            if cfg.bar.show_mic {
+                l.toggle(tr("Separate microphone button"), "", cfg.bar.separate_mic, |c| c.bar.separate_mic ^= true);
+            }
             l.toggle(tr("Keyboard language"), "", cfg.bar.show_language, |c| c.bar.show_language ^= true);
             l.toggle(tr("Show date"), "", cfg.bar.show_date, |c| c.bar.show_date ^= true);
             l.toggle(tr("Show album cover"), "", cfg.bar.show_cover, |c| c.bar.show_cover ^= true);

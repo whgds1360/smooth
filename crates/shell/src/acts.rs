@@ -145,6 +145,8 @@ impl App {
                 self.dirty |= topic::MEDIA;
             }
             Act::CloseMusic => {
+                self.st.swipe = None;
+                self.st.previous_requested = false;
                 if let Some(t) = self.st.track.take() {
                     self.st.dismissed = Some((t.app, t.title, t.artist));
                     self.st.music_volume = false;
@@ -154,6 +156,9 @@ impl App {
                 }
             }
             Act::Media(c) => {
+                if matches!(c, media::Cmd::Prev | media::Cmd::Next) {
+                    self.st.previous_requested = c == media::Cmd::Prev;
+                }
                 if c == media::Cmd::Toggle {
                     // Do not wait for the player to answer.
                     if let Some(t) = &mut self.st.track {

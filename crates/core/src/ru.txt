@@ -548,3 +548,4 @@ Input = Вход
 Output = Выход
 Recommended = Рекомендуется
 Show microphone = Показывать микрофон
+Separate microphone button = Отдельная кнопка микрофона

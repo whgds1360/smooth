@@ -140,12 +140,36 @@ fn music_session(st: &State) -> Option<&smooth_platform::audio::Session> {
     let source = &st.track.as_ref()?.app;
     let app = st.app(source);
     let id = source.to_lowercase();
+    let player = smooth_platform::util::file_stem(source).to_lowercase();
+    let exact = st.sound.sessions.iter().find(|s| !s.exe.is_empty() &&
+        (s.exe.to_lowercase() == id || app.is_some_and(|a| a.target.to_lowercase() == s.exe.to_lowercase())
+         || smooth_platform::util::file_stem(&s.exe).to_lowercase() == player));
+    if exact.is_some() { return exact; }
     st.sound.sessions.iter().filter(|s| !s.exe.is_empty()).find(|s| {
         let stem = smooth_platform::util::file_stem(&s.exe).to_lowercase();
-        source.eq_ignore_ascii_case(&s.exe) || app.is_some_and(|a| a.target.eq_ignore_ascii_case(&s.exe))
-            || (!stem.is_empty() && id.split(|c: char| !c.is_alphanumeric()).any(|x| x == stem))
+        (!stem.is_empty() && id.split(|c: char| !c.is_alphanumeric()).any(|x| x == stem))
             || (stem == "msedge" && id.starts_with("msedge"))
     })
+}
+
+#[test]
+#[ignore = "requires an active Windows media player"]
+fn current_player_has_mixer_session() {
+    use smooth_platform::{audio, media, util};
+    use std::{sync::{Arc, mpsc}, time::Duration};
+    let (tx, rx) = mpsc::channel();
+    let _player = media::start(Arc::new(move |t| { let _ = tx.send(t); }));
+    let (tx, sound) = mpsc::channel();
+    let mixer = audio::start(Arc::new(move |s| { let _ = tx.send(s); }));
+    mixer.send(audio::Cmd::Watch(true)).unwrap();
+    let mut st = State::new(Default::default(), util::system_look());
+    st.track = rx.recv_timeout(Duration::from_secs(4)).expect("no media session");
+    for _ in 0..4 {
+        st.sound = sound.recv_timeout(Duration::from_secs(2)).expect("no mixer session");
+        if !st.sound.sessions.is_empty() { break; }
+    }
+    let matched = music_session(&st).expect("player not matched");
+    println!("matched player: {}", util::file_stem(&matched.exe));
 }
 
 fn media(ui: &mut Ui, r: Rect) {
@@ -156,7 +180,24 @@ fn media(ui: &mut Ui, r: Rect) {
     let mut a = r.inset(12.0, 12.0);
     let cover = a.cut_left(92.0);
     match &st.cover {
-        Some(k) => ui.p.image(&k.1, cover, 13.0, 1.0),
+        Some(k) => {
+            if let Some((old, start, duration, direction)) = &st.swipe {
+                let t = (start.elapsed().as_secs_f32() / duration.as_secs_f32()).min(1.0);
+                let progress = t * t * (3.0 - 2.0 * t);
+                let edge = (cover.w * if *direction > 0.0 { 1.0 - progress } else { progress }).round();
+                for (bitmap, offset, left) in [(old, -progress * direction, *direction > 0.0), (&k.1, (1.0 - progress) * direction, *direction < 0.0)] {
+                    let dx = (offset * cover.w).round();
+                    let width = if left { edge } else { cover.w - edge };
+                    if width > 0.0 {
+                        ui.p.clip(rect(cover.x + if left { 0.0 } else { edge }, cover.y, width, cover.h));
+                        ui.p.image_shifted(bitmap, cover, 13.0, 1.0, dx);
+                        ui.p.unclip();
+                    }
+                }
+            } else {
+                ui.p.image(&k.1, cover, 13.0, 1.0);
+            }
+        }
         None => {
             ui.p.fill(cover, 13.0, c.track);
             ui.picture(&IconRef::App(t.app.clone()), cover.center(44.0, 44.0));
@@ -204,16 +245,12 @@ fn media(ui: &mut Ui, r: Rect) {
     let m = keys.center(128.0, 32.0);
     use smooth_platform::media::Cmd;
     let [p, k, n] = [0.0, 48.0, 96.0].map(|x| rect(m.x + x, m.y, 32.0, 32.0));
-    if t.can_prev {
-        ui.icon_button(p, g::PREV, tr("Previous"), Act::Media(Cmd::Prev));
-    }
+    ui.icon_button(p, g::PREV, tr("Previous"), Act::Media(Cmd::Prev));
     ui.p.circle(k.cx(), k.cy(), 16.0, c.text);
     let ink = if c.dark { smooth_core::color::rgb(0x111114) } else { smooth_core::color::Color::WHITE };
     ui.p.icon(if t.playing { g::PAUSE } else { g::PLAY }, k, 14.0, ink);
     ui.spot(k, if t.playing { tr("Pause") } else { tr("Play") }, 16.0, Act::Media(Cmd::Toggle));
-    if t.can_next {
-        ui.icon_button(n, g::NEXT, tr("Next"), Act::Media(Cmd::Next));
-    }
+    ui.icon_button(n, g::NEXT, tr("Next"), Act::Media(Cmd::Next));
 }
 
 fn timer(ui: &mut Ui, r: Rect) {

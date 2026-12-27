@@ -37,6 +37,9 @@ use windows::Win32::UI::WindowsAndMessaging::*;
 /// Things that happen at a time.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Tick {
+    TrackGone,
+    CoverFrame,
+    CoverExpiry,
     KeyboardLanguage,
     Drives,
     Minute,
@@ -545,6 +548,29 @@ impl App {
                 self.screen_time();
                 self.after(Tick::Minute, (60 - self.st.now.rem_euclid(60)) as u64 * 1000 + 20);
             }
+            Tick::TrackGone => {
+                self.st.track = None;
+                self.st.cover = None;
+                self.st.swipe = None;
+                self.st.previous_requested = false;
+                self.dirty |= topic::MEDIA;
+            }
+            Tick::CoverExpiry => {
+                self.st.cover = None;
+                self.st.swipe = None;
+                self.st.previous_requested = false;
+                self.dirty |= topic::MEDIA;
+            }
+            Tick::CoverFrame => {
+                if let Some((_, start, duration, _)) = &self.st.swipe {
+                    if start.elapsed() >= *duration {
+                        self.st.swipe = None;
+                    } else {
+                        self.after(Tick::CoverFrame, 16);
+                    }
+                    self.dirty |= topic::MEDIA;
+                }
+            }
             Tick::KeyboardLanguage => {
                 if self.st.cfg.bar.show_language {
                     let label = smooth_platform::keys::language_label();
@@ -918,6 +944,15 @@ impl App {
     }
 
     pub fn message(&mut self, m: Msg) {
+        // Players may briefly remove their media session while loading the next song.
+        match &m {
+            Msg::Track(None) if self.st.track.is_some() => {
+                self.after(Tick::TrackGone, 1200);
+                return;
+            }
+            Msg::Track(Some(_)) => self.cancel(Tick::TrackGone),
+            _ => {}
+        }
         let st = &mut self.st;
         match m {
             Msg::Key(k) => self.key(k),
@@ -927,17 +962,30 @@ impl App {
                     if st.dismissed.as_ref() == Some(&key) && !song.playing { return; }
                     st.dismissed = None;
                 }
+                let changed = st.track.as_ref().zip(t.as_ref()).is_some_and(|(a, b)| {
+                    (&a.app, &a.title, &a.artist) != (&b.app, &b.title, &b.artist)
+                });
                 let new = t.as_ref().and_then(|t| t.cover.clone());
-                match new {
-                    Some(p) => {
-                        if !st.cover.as_ref().is_some_and(|c| std::sync::Arc::ptr_eq(&c.0, &p)) {
-                            let tint = smooth_core::color::accent(&p.rgba());
-                            st.cover = Some((p.clone(), Bitmap::new(p.w, p.h, p.bgra.clone()), tint));
+                let pending = new.is_none() && st.cover.is_some();
+                if let Some(p) = new {
+                    let fresh = !st.cover.as_ref().is_some_and(|c| std::sync::Arc::ptr_eq(&c.0, &p));
+                    if changed || fresh {
+                        let duration = self.motion.content_in().mul_f32(1.6);
+                        if !duration.is_zero() && self.shown.panel.as_ref().is_some_and(|p| p.what == What::Home) {
+                            let direction = if st.previous_requested { -1.0 } else { 1.0 };
+                            st.swipe = st.cover.as_ref().map(|old| (old.1.clone(), Instant::now(), duration, direction));
                         }
+                        st.previous_requested = false;
                     }
-                    None => st.cover = None,
+                    if fresh {
+                        let tint = smooth_core::color::accent(&p.rgba());
+                        st.cover = Some((p.clone(), Bitmap::new(p.w, p.h, p.bgra.clone()), tint));
+                    }
                 }
                 st.track = t;
+                let animate = st.swipe.is_some();
+                if pending { self.after(Tick::CoverExpiry, 1000); } else { self.cancel(Tick::CoverExpiry); }
+                if animate { self.after(Tick::CoverFrame, 16); }
                 self.dirty |= topic::MEDIA;
             }
             Msg::Levels(v) => {

@@ -417,6 +417,39 @@ fn fft(re: &mut [f32], im: &mut [f32]) {
 mod tests {
     use super::*;
     #[test]
+    #[ignore = "requires a Windows playback endpoint"]
+    fn isolated_player_volume() -> Result<()> {
+        unsafe {
+            CoInitializeEx(None, COINIT_MULTITHREADED).ok()?;
+            let d = enumerator()?.GetDefaultAudioEndpoint(eRender, eMultimedia)?;
+            let master: IAudioEndpointVolume = d.Activate(CLSCTX_ALL, None)?;
+            let before = master.GetMasterVolumeLevelScalar()?;
+            let client: IAudioClient = d.Activate(CLSCTX_ALL, None)?;
+            let f = client.GetMixFormat()?;
+            let guid = CoCreateGuid()?;
+            let result = client.Initialize(AUDCLNT_SHAREMODE_SHARED, AUDCLNT_STREAMFLAGS_NOPERSIST, 2_000_000, 0, f, Some(&guid));
+            CoTaskMemFree(Some(f as _));
+            result?;
+            let volume: ISimpleAudioVolume = client.GetService()?;
+            let original = volume.GetMasterVolume()?;
+            let exe = process_path(std::process::id()).unwrap();
+            let tx = start(std::sync::Arc::new(|_| {}));
+            for level in [0.37, 0.68, original] {
+                tx.send(Cmd::Session(exe.clone(), level)).unwrap();
+                for _ in 0..50 {
+                    std::thread::sleep(Duration::from_millis(40));
+                    if (volume.GetMasterVolume()? - level).abs() < 0.001 { break; }
+                }
+                let actual = volume.GetMasterVolume()?;
+                println!("player={actual}, master={}", master.GetMasterVolumeLevelScalar()?);
+                assert!((actual - level).abs() < 0.001);
+                assert_eq!(before, master.GetMasterVolumeLevelScalar()?);
+            }
+            Ok(())
+        }
+    }
+
+    #[test]
     fn a_tone_lights_up_its_band() {
         for (hz, band) in [(90.0, 0), (250.0, 1), (700.0, 2), (2000.0, 3), (6000.0, 4)] {
             let ring: Vec<f32> = (0..N).map(|i| (std::f32::consts::TAU * hz * i as f32 / 48000.0).sin() * 0.5).collect();
