@@ -7,7 +7,6 @@ use smooth_core::{rect, Rect};
 
 const PAD: f32 = 18.0;
 const FOOT: f32 = 40.0;
-pub const POWER_INSET: f32 = PAD + FOOT / 2.0;
 const COLS: usize = 6;
 const TILE: f32 = 92.0;
 pub const ROWS: usize = 7;
@@ -88,11 +87,32 @@ mod tests {
             let compact = fit(&st, &sh, ctx, 52.0);
             assert_eq!(compact.1, 2.0 * PAD + 48.0);
             st.drafts.insert(Field::Search, smooth_core::edit::TextBox::new("2+2"));
+            assert_eq!(fit(&st, &sh, ctx, 52.0), compact);
+            st.search_expanded = true;
             assert!(fit(&st, &sh, ctx, 52.0).1 > compact.1);
+            st.search_expanded = false;
             st.drafts.remove(&Field::Search);
             st.cfg.search.show_pinned = true;
             assert_eq!(pinned(&st), ["b", "a"]);
             assert!(fit(&st, &sh, ctx, 52.0).1 > compact.1);
+        }
+    }
+
+    #[test]
+    fn search_size_is_independent_of_result_count() {
+        let sh = smooth_compose::Gfx::fonts().unwrap();
+        let ctx = Ctx { apps: 0, monitor: 0, w: 1366.0, h: 900.0 };
+        let look = smooth_platform::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, language: Lang::Ru };
+        let mut st = State::new(Default::default(), look);
+        for width in [52.0, 800.0] {
+            for expanded in [false, true] {
+                st.search_expanded = expanded;
+                st.drafts.insert(Field::Search, smooth_core::edit::TextBox::new("abc"));
+                st.results.clear();
+                let empty = fit(&st, &sh, ctx, width);
+                st.results = crate::search::results(&st, "abc").into_iter().cycle().take(ROWS).collect();
+                assert_eq!(fit(&st, &sh, ctx, width), empty);
+            }
         }
     }
 
@@ -135,7 +155,7 @@ fn list_height(st: &State, w: f32) -> f32 {
 }
 
 fn search_only(st: &State) -> bool {
-    !searching(st) && !st.cfg.search.show_pinned && recent(st) == 0 && listed(st).is_empty()
+    !st.search_expanded && !st.cfg.search.show_pinned && recent(st) == 0 && listed(st).is_empty()
 }
 
 fn result_height(st: &State, w: f32) -> f32 {
@@ -152,13 +172,18 @@ pub fn fit(st: &State, sh: &Shared, ctx: Ctx, island: f32) -> (f32, f32) {
     let width = (preferred.max(3.0 * CELL).max(prompt) + 2.0 * PAD).min(ctx.w - 24.0);
     let w = width - 2.0 * PAD;
     if search_only(st) { return (width, 2.0 * PAD + 48.0); }
-    let content = if searching(st) {
-        result_height(st, w) + if w >= 560.0 { 32.0 } else { 0.0 }
-    } else {
+    let initial = {
         let rows = if grid.is_some() { st.cfg.bar.grid_rows } else { 3 };
         let limit = 30.0 + rows as f32 * TILE;
         let visible = if grid.is_some() && st.cfg.search.show_pinned { limit } else { list_height(st, w).min(limit) };
         visible + 10.0 + 40.0
+    };
+    let content = if st.search_expanded && searching(st) {
+        // Keep the viewport stable as matches arrive and never shrink a large grid.
+        let full = if w < 560.0 { ROWS as f32 * ROW + 12.0 + CARD + 3.0 * LINE } else { ROWS as f32 * ROW + 32.0 };
+        initial.max(full)
+    } else {
+        initial
     };
     (width, (2.0 * PAD + 60.0 + content).min(760.0).min(ctx.h - 90.0))
 }
@@ -167,11 +192,19 @@ pub fn draw(ui: &mut Ui) {
     let (st, c) = (ui.st, ui.c);
     let area = ui.p.area();
     let mut a = area.inset(PAD, PAD);
-    let top = a.cut_top(48.0);
+    let mut top = a.cut_top(48.0);
+    if searching(st) && !st.search_expanded {
+        let button = top.cut_right(44.0);
+        ui.icon_button(button.center(38.0, 38.0), g::DOWN, tr("Expand search results"), Act::ExpandSearch).tip = Some(tr("Expand search results").into());
+    }
     ui.field(top, Field::Search, tr("Search apps, files and the web"), Some(g::SEARCH), 15.0);
     if search_only(st) { return; }
     a.cut_top(12.0);
     if searching(st) {
+        if !st.search_expanded {
+            ui.out.body = Some((a, a.h));
+            return;
+        }
         if a.w >= 560.0 {
             let mut foot = a.cut_bottom(20.0);
             hints(ui, &mut foot);
@@ -303,7 +336,9 @@ fn hints(ui: &mut Ui, foot: &mut Rect) {
 
 fn results(ui: &mut Ui, mut a: Rect) {
     let (st, c) = (ui.st, ui.c);
-    let mut side = if a.w < 560.0 {
+    let mut side = if !st.search_expanded {
+        rect(0.0, 0.0, 0.0, 0.0)
+    } else if a.w < 560.0 {
         let mut rest = a;
         rest.cut_top(st.results.len().min(ROWS) as f32 * ROW + 12.0);
         rest
@@ -316,7 +351,8 @@ fn results(ui: &mut Ui, mut a: Rect) {
         ui.empty(a, g::SEARCH, tr("Nothing found"), st.draft(Field::Search));
         return;
     }
-    for (i, h) in st.results.iter().take(ROWS).enumerate() {
+    let count = if st.search_expanded { ROWS } else { (a.h / ROW).floor() as usize };
+    for (i, h) in st.results.iter().take(count.min(ROWS)).enumerate() {
         let r = a.cut_top(ROW);
         let q = r.inset(0.0, 1.5);
         if i == st.selected {

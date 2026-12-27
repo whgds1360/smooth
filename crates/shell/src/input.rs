@@ -723,6 +723,11 @@ impl App {
         }
     }
 
+    pub fn expand_search(&mut self) {
+        self.st.search_expanded = true;
+        self.set_field(Some(Field::Search));
+        self.dirty |= topic::SEARCH;
+    }
     fn wheel(&mut self, h: isize, delta: i32, x: i32, y: i32) {
         let Some(n) = self.index(h) else { return };
         let (x, y) = self.screens[n].point(x, y);
@@ -739,6 +744,10 @@ impl App {
             return;
         }
         self.slider_wheel = None;
+        if delta < 0 && !self.st.search_expanded && !self.st.draft(Field::Search).trim().is_empty()
+            && self.screens[n].surface(slot).is_some_and(|s| s.what == What::Start) {
+            return self.expand_search();
+        }
         let bar = matches!(self.screens[n].surface(slot).map(|s| &s.what), Some(What::Island(Island::Status)));
         if bar {
             // Fine wheels send many small steps.
@@ -879,6 +888,7 @@ impl App {
                 }
             }
             Field::Search => {
+                if self.st.draft(f).trim().is_empty() { self.st.search_expanded = false; }
                 (self.st.results, self.st.selected) = (crate::search::results(&self.st, self.st.draft(f)), 0);
                 self.later(Tick::Files, 120);
                 self.dirty |= topic::SEARCH;
@@ -927,6 +937,7 @@ impl App {
             VK_TAB => return self.step(if shift { -1 } else { 1 }),
             VK_UP | VK_DOWN if menu => return self.step(if k == VK_UP { -1 } else { 1 }),
             VK_UP | VK_DOWN if searching && self.focus.is_none() => {
+                if !self.st.search_expanded { self.expand_search(); }
                 let n = self.st.results.len().min(crate::views::start::ROWS);
                 if n > 0 {
                     self.st.selected = (self.st.selected + if k == VK_UP { n - 1 } else { 1 }) % n;

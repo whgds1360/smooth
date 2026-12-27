@@ -164,6 +164,7 @@ pub type Change = Rc<dyn Fn(&mut Config)>;
 /// What happens when something is clicked.
 #[derive(Clone)]
 pub enum Act {
+    ExpandSearch,
     None,
     Open(What),
     Toggle(What),
@@ -431,6 +432,7 @@ pub struct State {
     pub month: bool,
     pub drafts: BTreeMap<Field, TextBox>,
     pub field: Option<Field>,
+    pub search_expanded: bool,
     pub results: Vec<Hit>,
     /// What the list of copied things shows, and which part of them.
     pub clips: Vec<u64>,
@@ -514,6 +516,7 @@ impl State {
             month: false,
             drafts: Default::default(),
             field: None,
+            search_expanded: false,
             results: vec![],
             clips: vec![],
             sort: Sort::All,

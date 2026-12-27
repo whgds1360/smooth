@@ -269,6 +269,15 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
                 f.gap(9.0);
                 let r = rect(from, 4.0, f.x - from, f.h - 8.0);
                 if let Some(ui) = &mut f.ui {
+                    // Adjacent cover and clock share one hit target in either order.
+                    if matches!(act, Act::Toggle(What::Home)) {
+                        if let Some(prev) = ui.out.spots.last_mut().filter(|s| matches!(s.act, Act::Toggle(What::Home))) {
+                            prev.r.w = r.right() - prev.r.x;
+                            prev.label = tr("Home").into();
+                            prev.detail = format!("{}, {detail}", prev.detail);
+                            return;
+                        }
+                    }
                     let s = ui.spot(r, label, 16.0, act);
                     s.alt = Act::Open(What::Menu(Menu::Bar));
                     s.detail = detail;

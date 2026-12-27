@@ -376,13 +376,19 @@ impl Glass {
         zoom(&self.root, Some(initial), 1.0, time)
     }
     pub fn pop_out(&self, time: Duration) -> Result<()> {
+        self.shrink(None, time)
+    }
+    pub fn shrink(&self, to: Option<(f32, f32)>, time: Duration) -> Result<()> {
         if time.is_zero() || !self.visible() {
             return self.hide();
         }
         self.visible.set(false);
         self.fade_until.set(Some(Instant::now() + time));
         fade(&self.root, None, 0.0, time, Duration::ZERO)?;
-        zoom(&self.root, None, 0.96, time)
+        if let Some((x, y)) = to {
+            self.root.SetCenterPoint(Vector3 { X: x, Y: y, Z: 0.0 })?;
+        }
+        zoom(&self.root, None, if to.is_some() { 0.04 } else { 0.96 }, time)
     }
     /// On its way out, but still to be seen.
     pub fn leaving(&self) -> bool {

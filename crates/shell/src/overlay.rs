@@ -461,10 +461,39 @@ impl Overlay {
             if p.as_ref().is_some_and(|p| matches!(p.what, What::Settings(_))) { return (0.5, 0.5); }
             if p.as_ref().is_some_and(|p| source(p).cy() >= cx.ctx.h / 2.0) { (0.5, 1.0) } else { (0.5, 0.0) }
         };
-        let power_origin = panel.as_ref().filter(|p| p.what == What::Start && power.is_some()).map(|p| {
-            let r = start_rect(p);
-            (r.right() - views::start::POWER_INSET, r.bottom() - views::start::POWER_INSET)
+        let menu_origin = menu.as_ref().map(|p| &p.what).or_else(|| self.menu.as_ref().map(|s| &s.what)).and_then(|what| {
+            let find = |s: &Surface| s.page.order().into_iter().find_map(|place| {
+                let spot = s.page.spot(place)?;
+                let opens = |act: &Act| matches!(act, Act::Open(w) if w == what);
+                if !opens(&spot.act) && !opens(&spot.alt) { return None; }
+                let r = s.page.place(place)?;
+                if matches!(place, Place::Body(_)) && !s.page.in_view(r) { return None; }
+                Some((s.rect.x + r.cx(), s.rect.y + r.cy()))
+            });
+            if let Some(parent) = self.pop.as_ref().filter(|s| panel.as_ref().is_some_and(|p| p.what == s.what)) {
+                if let Some(at) = find(parent) { return Some(at); }
+            }
+            if matches!(what, What::Menu(Menu::App(_) | Menu::Power)) && self.pop.is_none() {
+                return self.bar.iter().filter(|(i, _)| *i == Island::Apps && self.side.shows(*i)).find_map(|(_, s)| find(s));
+            }
+            None
         });
+        // Resolve the current target again on close: an island can move or disappear.
+        let origin = |what: &What| -> Option<(f32, f32)> {
+            if matches!(what, What::Menu(_)) {
+                return menu_origin;
+            }
+            let id = anchor_island(what)?;
+            let (_, bar) = self.bar.iter().find(|(i, _)| *i == id && self.side.shows(*i))?;
+            let spot = bar.page.out.spots.iter().find(|spot| match (&spot.act, what) {
+                (Act::App(a), What::Windows(b)) => a == b,
+                (Act::Toggle(What::Settings(_)), What::Settings(_)) => true,
+                (Act::Toggle(What::Quick(Quick::Main)), What::Quick(_)) => true,
+                (Act::Toggle(target) | Act::Open(target), _) => target == what,
+                _ => false,
+            })?;
+            Some((bar.rect.x + spot.r.cx(), bar.rect.y + spot.r.cy()))
+        };
         let slots = [(&mut self.pop, floating(&panel, false), edge_anchor(&panel)), (&mut self.sheet, floating(&panel, true), (0.5, 0.5)), (&mut self.menu, menu, (0.0, 0.0)), (&mut self.tip, tip.clone(), edge_anchor(&tip))];
         for (slot, want, anchor) in slots {
             match (slot.as_mut(), want) {
@@ -493,8 +522,8 @@ impl Overlay {
                         _ => (source(&p).cx(), if anchor.1 == 1.0 { r.bottom() } else { r.y }),
                     };
                     let time = if p.what == What::Switcher { motion.popover().mul_f32(0.6) } else { motion.popover() };
-                    if let (What::Menu(Menu::Power), Some((x, y))) = (&p.what, power_origin) {
-                        s.glass.expand_from((x * self.scale, y * self.scale), time.mul_f32(1.6), 0.16)?;
+                    if let Some((x, y)) = origin(&p.what) {
+                        s.glass.expand_from((x * self.scale, y * self.scale), time.mul_f32(1.6), 0.04)?;
                     } else {
                         s.glass.pop_in((at.0 * self.scale, at.1 * self.scale), time)?;
                     }
@@ -502,7 +531,11 @@ impl Overlay {
                 }
                 (Some(_), None) => {
                     let s = slot.take().unwrap();
-                    s.glass.pop_out(motion.popover().mul_f32(0.8))?;
+                    if let Some((x, y)) = origin(&s.what) {
+                        s.glass.shrink(Some((x * self.scale, y * self.scale)), motion.popover().mul_f32(1.3))?;
+                    } else {
+                        s.glass.pop_out(motion.popover().mul_f32(0.8))?;
+                    }
                     self.leaving.push((s, None));
                 }
                 (None, None) => {}

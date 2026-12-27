@@ -337,6 +337,7 @@ The Windows taskbar comes back at once = Pasek zadań Windows od razu wraca
 Accent = Akcent
 Automatic follows the wallpaper = Automatyczny dobiera kolor do tapety
 Search apps, files and the web = Szukaj aplikacji, plików i w internecie
+Expand search results = Rozwiń wyniki wyszukiwania
 Account settings = Ustawienia konta
 Pinned = Przypięte
 Right-click an app to pin it here = Kliknij aplikację prawym przyciskiem, żeby ją tu przypiąć
