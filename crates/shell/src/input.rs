@@ -560,6 +560,7 @@ impl App {
                 let source = self.st.moving_group.take().map(|pair| pair.0);
                 if let (Button::Left, Some(from), Some(to)) = (button, source, self.group_at(n, x, y)) {
                     self.set(|c| {
+                        if from == StatusGroup::Microphone && from != to { c.bar.separate_mic = true; }
                         let groups = &mut c.bar.status_order;
                         let index = |g| groups.iter().position(|x| *x == g);
                         if let (Some(i), Some(j)) = (index(from), index(to)) { move_item(groups, i, j); }

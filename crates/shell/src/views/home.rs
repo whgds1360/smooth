@@ -221,7 +221,15 @@ fn media(ui: &mut Ui, r: Rect) {
     if st.music_volume {
         let line = rect(a.x, a.cy() - 10.0, a.w, 20.0);
         if session.is_some() {
-            ui.slider(line, volume, None, tr("Volume"), Slide::App(exe));
+            let bar = line.center(line.w, 4.0);
+            ui.p.fill(bar, 2.0, c.track);
+            let x = bar.w * volume.clamp(0.0, 1.0);
+            if x > 0.0 { ui.p.fill(rect(bar.x, bar.y, x, 4.0), 2.0, tint); }
+            ui.p.circle(bar.x + x, bar.cy(), 7.0, tint.mix(c.text, 0.3));
+            let s = ui.spot(line, tr("Volume"), 0.0, Act::Slide(Slide::App(exe)));
+            s.role = Role::Slider;
+            s.glow = None;
+            s.value = volume;
         } else {
             ui.center(tr("Not available"), line, 12.0, 400, c.dim);
         }

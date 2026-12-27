@@ -34,6 +34,12 @@ impl App {
             self.close_menu();
         }
         match a {
+            Act::ClearSearch => {
+                self.st.drafts.insert(Field::Search, TextBox::default());
+                self.set_field(Some(Field::Search));
+                self.dirty |= topic::EDIT;
+                self.edited(Field::Search);
+            }
             Act::ExpandSearch => {
                 self.st.search_expanded = !self.st.search_expanded;
                 self.set_field(Some(Field::Search));

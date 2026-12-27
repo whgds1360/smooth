@@ -329,7 +329,14 @@ impl<'a, 'p> Ui<'a, 'p> {
             self.p.icon(gl, a.cut_left(18.0), 15.0, self.c.dim);
             a.cut_left(8.0);
         }
-        let s = self.spot(r, placeholder, 14.0, Act::Field(f));
+        let mut field = r;
+        if f == Field::Search && !self.st.draft(f).is_empty() {
+            let button = field.cut_right(44.0);
+            a.cut_right(36.0);
+            let label = smooth_core::i18n::tr("Clear search");
+            self.icon_button(button.center(34.0, 34.0), g::CLOSE, label, Act::ClearSearch).tip = Some(label.into());
+        }
+        let s = self.spot(field, placeholder, 14.0, Act::Field(f));
         s.role = Role::Field;
         s.glow = None;
         self.edit(a, f, placeholder, size);

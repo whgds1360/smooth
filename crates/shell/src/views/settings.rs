@@ -597,6 +597,7 @@ fn rows(l: &mut List, p: Page) {
                 let (name, glyph) = match group {
                     StatusGroup::Weather => (tr("Weather"), g::GLOBE),
                     StatusGroup::Language => (tr("Keyboard language"), g::KEYBOARD),
+                    StatusGroup::Microphone => (tr("Microphone"), g::MIC),
                     StatusGroup::System => (tr("System icons"), g::SPEAKER),
                     StatusGroup::Music => (tr("Music"), g::PLAY),
                     StatusGroup::Clock => (tr("Date and time"), g::CALENDAR),

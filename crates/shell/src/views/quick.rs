@@ -424,9 +424,6 @@ fn main(ui: &mut Ui, mut a: Rect) {
         foot.cut_left(6.0);
         let left = b.minutes.map(|m| format!(" · {}", smooth_core::date::span(m as i64 * 60))).unwrap_or_default();
         ui.text(&format!("{}%{left}", b.percent), foot, 12.5, 400, c.dim);
-    } else if !st.sound.input.id.is_empty() {
-        let tip = mic_tip(st);
-        ui.icon_button(foot.cut_left(32.0), mic_icon(st), &tip, Act::MicMute).tip = Some(tip.clone());
     }
 }
 

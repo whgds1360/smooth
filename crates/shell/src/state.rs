@@ -170,6 +170,7 @@ pub enum Act {
     MusicVolume(String),
     CloseMusic,
     Build(bool),
+    ClearSearch,
     ExpandSearch,
     NextLanguage,
     None,
