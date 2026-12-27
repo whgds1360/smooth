@@ -42,7 +42,7 @@ fn trouble(st: &State, sh: &Shared) -> f32 {
 pub fn size(st: &State, sh: &Shared, ctx: Ctx) -> (f32, f32) {
     let notes = st.update.release.as_ref().map_or(0.0, |r| places(sh, r, W - 2.0 * PAD).1);
     let notes = if notes > 0.0 { notes.min(NOTES) + 16.0 } else { 0.0 };
-    (W, (PAD + HEAD + notes + trouble(st, sh) + 18.0 + FOOT + PAD - 4.0).min(ctx.h - 24.0))
+    (W, (PAD + HEAD + if st.update.newer().is_some() { 68.0 } else { 0.0 } + notes + trouble(st, sh) + 18.0 + FOOT + PAD - 4.0).min(ctx.h - 24.0))
 }
 
 pub fn draw(ui: &mut Ui) {
@@ -66,6 +66,18 @@ pub fn draw(ui: &mut Ui) {
     };
     ui.text(&sub, rect(head.x, head.y + 26.0, head.w, 18.0), 12.5, 400, c.dim);
 
+    if newer {
+        let recommended = if u.recommended11 { "Windows 11" } else { "Windows 10" };
+        let file = u.release.as_ref().filter(|_| u.selected_build.is_some()).and_then(|r| r.url.rsplit('/').next()).unwrap_or("");
+        ui.text(&format!("{} · {recommended}    {file}", tr("Recommended")), a.cut_top(28.0), 12.5, 500, c.dim);
+        let items: Vec<_> = [false, true].into_iter().map(|os| {
+            let name = if os { "Windows 11" } else { "Windows 10" };
+            let ok = u.win11 == os || u.alternate.is_some();
+            (if ok { name.to_string() } else { format!("{name} — {}", tr("Not available")) },
+                u.selected_build == Some(os), if ok && !u.busy() { Act::Build(os) } else { Act::None })
+        }).collect();
+        ui.segments(a.cut_top(40.0), &items);
+    }
     let mut foot = a.cut_bottom(FOOT);
     a.cut_bottom(18.0);
     if let Stage::Failed(e) = &u.stage {
@@ -111,7 +123,7 @@ pub fn draw(ui: &mut Ui) {
         foot.cut_right(6.0);
     };
     if newer {
-        last(if matches!(u.stage, Stage::Failed(_)) { tr("Try again") } else { tr("Update now") }, Kind::Primary, Act::Update);
+        if u.selected_build.is_some() { last(if matches!(u.stage, Stage::Failed(_)) { tr("Try again") } else { tr("Update now") }, Kind::Primary, Act::Update); }
         last(tr("Later"), Kind::Quiet, Act::Close);
     } else {
         last(tr("Close"), Kind::Normal, Act::Close);

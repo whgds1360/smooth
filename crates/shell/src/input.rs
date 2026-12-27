@@ -640,6 +640,11 @@ impl App {
     }
     pub fn slide_to(&mut self, s: &Slide, v: f32) {
         match s {
+            Slide::Mic => {
+                self.st.sound.input.volume = v;
+                let _ = self.to.audio.send(audio::Cmd::Mic(v));
+                self.dirty |= topic::SOUND;
+            }
             Slide::Volume => {
                 if self.st.sound.muted && v > 0.0 {
                     let _ = self.to.audio.send(audio::Cmd::ToggleMute);
@@ -732,7 +737,11 @@ impl App {
         let Some(n) = self.index(h) else { return };
         let (x, y) = self.screens[n].point(x, y);
         let Some((slot, place)) = self.screens[n].hit(&self.st, x, y) else { return };
-        if let Some((Act::Slide(s), value)) = place.and_then(|p| self.screens[n].spot(slot, p)).map(|(s, _)| (s.act.clone(), s.value)) {
+        if let Some((s, value)) = place.and_then(|p| self.screens[n].spot(slot, p)).and_then(|(s, _)| match &s.act {
+            Act::Slide(slide) => Some((slide.clone(), s.value)),
+            Act::MusicVolume(exe) if !exe.is_empty() => Some((Slide::App(exe.clone()), s.value)),
+            _ => None,
+        }) {
             let accumulated = delta + self.slider_wheel.take().filter(|(old, _)| *old == s).map_or(0, |(_, d)| d);
             self.slider_wheel = Some((s.clone(), accumulated % 120));
             let steps = accumulated / 120;

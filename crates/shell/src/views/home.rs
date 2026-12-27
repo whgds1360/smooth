@@ -136,6 +136,18 @@ pub fn draw(ui: &mut Ui) {
     }
 }
 
+fn music_session(st: &State) -> Option<&smooth_platform::audio::Session> {
+    let source = &st.track.as_ref()?.app;
+    let app = st.app(source);
+    let id = source.to_lowercase();
+    st.sound.sessions.iter().filter(|s| !s.exe.is_empty()).find(|s| {
+        let stem = smooth_platform::util::file_stem(&s.exe).to_lowercase();
+        source.eq_ignore_ascii_case(&s.exe) || app.is_some_and(|a| a.target.eq_ignore_ascii_case(&s.exe))
+            || (!stem.is_empty() && id.split(|c: char| !c.is_alphanumeric()).any(|x| x == stem))
+            || (stem == "msedge" && id.starts_with("msedge"))
+    })
+}
+
 fn media(ui: &mut Ui, r: Rect) {
     let (st, c) = (ui.st, ui.c);
     let Some(t) = &st.track else { return };
@@ -152,6 +164,11 @@ fn media(ui: &mut Ui, r: Rect) {
     }
     a.cut_left(14.0);
     let mut top = a.cut_top(40.0);
+    ui.icon_button(top.cut_right(28.0).center(28.0, 28.0), g::CLOSE, tr("Close"), Act::CloseMusic);
+    let session = music_session(st);
+    let exe = session.map_or(String::new(), |s| s.exe.clone());
+    let volume = session.map_or(0.0, |s| if s.muted { 0.0 } else { s.volume });
+    ui.icon_button(top.cut_right(30.0).center(28.0, 28.0), g::SPEAKER, tr("Volume"), Act::MusicVolume(exe.clone())).value = volume;
     if t.sources > 1 {
         let b = top.cut_right(30.0);
         ui.icon_button(rect(b.x, b.y, 28.0, 28.0), g::CAST, tr("Another player"), Act::Media(smooth_platform::media::Cmd::Other));
@@ -160,7 +177,14 @@ fn media(ui: &mut Ui, r: Rect) {
     ui.text(if t.artist.is_empty() { tr("Unknown artist") } else { &t.artist }, rect(top.x, top.y + 20.0, top.w, 18.0), 12.5, 400, c.dim);
     let mut keys = a.cut_bottom(32.0);
     let now = t.now();
-    if t.duration > 0.0 {
+    if st.music_volume {
+        let line = rect(a.x, a.cy() - 10.0, a.w, 20.0);
+        if session.is_some() {
+            ui.slider(line, volume, None, tr("Volume"), Slide::App(exe));
+        } else {
+            ui.center(tr("Not available"), line, 12.0, 400, c.dim);
+        }
+    } else if t.duration > 0.0 {
         let line = rect(a.x, a.y + 3.0, a.w, 14.0);
         let bar = rect(line.x, line.cy() - 2.0, line.w, 4.0);
         let v = (now / t.duration) as f32;

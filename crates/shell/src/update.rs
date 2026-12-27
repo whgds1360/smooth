@@ -16,7 +16,7 @@ use windows::Win32::System::Threading::{CREATE_NEW_PROCESS_GROUP, CREATE_NO_WIND
 
 /// What came of looking for a new version.
 pub enum Answer {
-    Newest(Release),
+    Newest(Release, Option<Release>, bool),
     /// There is no release, or none this program could use.
     Nothing,
     Silence,
@@ -50,7 +50,7 @@ fn gh(args: &[&str]) -> Option<Vec<u8>> {
     out.status.success().then_some(out.stdout)
 }
 
-pub fn look(link: &Link) {
+pub fn look(link: &Link, manual: bool) {
     let link = link.clone();
     thread("update", move || {
         let path = format!("repos/{REPO}/releases/latest");
@@ -58,8 +58,16 @@ pub fn look(link: &Link) {
             Err(e) if web::missing(&e) => Ok(gh(&[&path]).map(|b| String::from_utf8_lossy(&b).into_owned())),
             r => r.map(Some),
         };
-        link.send(Msg::Release(match text {
-            Ok(t) => t.and_then(|t| release::read(&t)).map_or(Answer::Nothing, Answer::Newest),
+        link.send(Msg::Release(manual, match text {
+            Ok(Some(t)) => {
+                let os = smooth_platform::util::win11();
+                match (release::read_build(&t, os), release::read_build(&t, !os)) {
+                    (Some(r), other) => Answer::Newest(r, other, os),
+                    (None, Some(r)) => Answer::Newest(r, None, !os),
+                    _ => Answer::Nothing,
+                }
+            }
+            Ok(None) => Answer::Nothing,
             Err(_) => Answer::Silence,
         }));
     });

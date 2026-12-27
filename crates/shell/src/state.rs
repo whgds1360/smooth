@@ -55,6 +55,7 @@ pub enum Quick {
     Wifi,
     Bluetooth,
     Sound,
+    Input,
     Power,
 }
 
@@ -140,6 +141,7 @@ pub enum Field {
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Slide {
+    Mic,
     Scale,
     TrayScale,
     Volume,
@@ -164,6 +166,10 @@ pub type Change = Rc<dyn Fn(&mut Config)>;
 /// What happens when something is clicked.
 #[derive(Clone)]
 pub enum Act {
+    MicMute,
+    MusicVolume(String),
+    CloseMusic,
+    Build(bool),
     ExpandSearch,
     NextLanguage,
     None,
@@ -298,6 +304,10 @@ pub enum To {
 /// What is known about new versions.
 #[derive(Clone, Debug, Default)]
 pub struct Update {
+    pub recommended11: bool,
+    pub alternate: Option<Release>,
+    pub win11: bool,
+    pub selected_build: Option<bool>,
     /// The newest one, which may be the one that is running.
     pub release: Option<Release>,
     pub stage: Stage,
@@ -385,6 +395,8 @@ pub struct State {
     pub icons: RefCell<HashMap<String, Option<Rc<Bitmap>>>>,
     pub wanted: RefCell<HashSet<String>>,
 
+    pub music_volume: bool,
+    pub dismissed: Option<(String, String, String)>,
     pub track: Option<os::media::Track>,
     pub cover: Option<(Arc<Pixels>, Rc<Bitmap>, Option<Color>)>,
     pub levels: [f32; os::audio::BANDS],
@@ -473,6 +485,8 @@ impl State {
             shortcuts: vec![],
             icons: Default::default(),
             wanted: Default::default(),
+            music_volume: false,
+            dismissed: None,
             track: None,
             cover: None,
             levels: Default::default(),

@@ -27,7 +27,17 @@ pub struct Session {
     pub playing: bool,
 }
 #[derive(Clone, Debug, PartialEq, Default)]
+pub struct Input {
+    pub devices: Vec<Device>,
+    pub id: String,
+    pub muted: bool,
+    pub volume: f32,
+    pub peak: f32,
+}
+
+#[derive(Clone, Debug, PartialEq, Default)]
 pub struct Sound {
+    pub input: Input,
     pub volume: f32,
     pub muted: bool,
     /// Id of the output in use; empty when there is none.
@@ -42,6 +52,9 @@ pub enum Cmd {
     /// Change by hundredths.
     Step(i32),
     ToggleMute,
+    ToggleMic,
+    Mic(f32),
+    Meter(bool),
     Device(String),
     Session(String, f32),
     SessionMute(String, bool),
@@ -96,9 +109,9 @@ impl IMMNotificationClient_Impl for Listener_Impl {
 fn enumerator() -> Result<IMMDeviceEnumerator> {
     unsafe { CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL) }
 }
-fn devices(e: &IMMDeviceEnumerator) -> Result<Vec<Device>> {
+fn devices(e: &IMMDeviceEnumerator, flow: EDataFlow) -> Result<Vec<Device>> {
     unsafe {
-        let c = e.EnumAudioEndpoints(eRender, DEVICE_STATE_ACTIVE)?;
+        let c = e.EnumAudioEndpoints(flow, DEVICE_STATE_ACTIVE)?;
         let mut out = vec![];
         for i in 0..c.GetCount()? {
             let d = c.Item(i)?;
@@ -159,6 +172,8 @@ pub fn start(post: Post<Sound>) -> Sender<Cmd> {
         let mut open: Option<(IMMDevice, IAudioEndpointVolume, String)> = None;
         let mut last = Sound::default();
         let mut watch = false;
+        let mut meter = false;
+        let mut input: Option<(String, IAudioEndpointVolume, Option<IAudioMeterInformation>)> = None;
         let mut next = Cmd::Refresh;
         // Taken from the queue, but not yet its turn.
         let mut kept = None;
@@ -218,7 +233,33 @@ pub fn start(post: Post<Sound>) -> Sender<Cmd> {
                 Cmd::Watch(w) => watch = *w,
                 _ => {}
             }
-            let mut now = Sound { device: id, devices: devices(&e).unwrap_or_default(), ..Default::default() };
+            if let Cmd::Meter(on) = &next { meter = *on; }
+            let mut now = Sound { device: id, devices: devices(&e, eRender).unwrap_or_default(), ..Default::default() };
+            let mic = e.GetDefaultAudioEndpoint(eCapture, eMultimedia).ok();
+            let key = mic.as_ref().and_then(|d| d.GetId().ok()).map(take).unwrap_or_default();
+            if input.as_ref().map_or("", |v| v.0.as_str()) != key {
+                if let Some((_, v, _)) = input.take() { let _ = v.UnregisterControlChangeNotify(&on_volume); }
+                if let Some(d) = mic {
+                    if let Ok(v) = d.Activate::<IAudioEndpointVolume>(CLSCTX_ALL, None) {
+                        let _ = v.RegisterControlChangeNotify(&on_volume);
+                        input = Some((key, v, d.Activate::<IAudioMeterInformation>(CLSCTX_ALL, None).ok()));
+                    }
+                }
+            }
+            now.input.devices = devices(&e, eCapture).unwrap_or_default();
+            if let Some((key, v, peak)) = &input {
+                match &next {
+                    Cmd::ToggleMic => if let Ok(m) = v.GetMute() { let _ = v.SetMute(!m.as_bool(), std::ptr::null()); },
+                    Cmd::Mic(level) => { let _ = v.SetMasterVolumeLevelScalar(level.clamp(0.0, 1.0), std::ptr::null()); }
+                    _ => {}
+                }
+                now.input.id = key.clone();
+                now.input.volume = v.GetMasterVolumeLevelScalar().unwrap_or_default();
+                now.input.muted = v.GetMute().is_ok_and(|m| m.as_bool());
+                if meter && !now.input.muted {
+                    now.input.peak = peak.as_ref().and_then(|p| p.GetPeakValue().ok()).unwrap_or_default();
+                }
+            }
             if let Some((d, v, _)) = &open {
                 now.volume = v.GetMasterVolumeLevelScalar().unwrap_or(0.0);
                 now.muted = v.GetMute().is_ok_and(|m| m.as_bool());
@@ -232,7 +273,7 @@ pub fn start(post: Post<Sound>) -> Sender<Cmd> {
             }
             next = match kept.take() {
                 Some(c) => c,
-                None => match if watch { rx.recv_timeout(Duration::from_millis(900)) } else { rx.recv().map_err(|_| RecvTimeoutError::Disconnected) } {
+                None => match if meter || watch { rx.recv_timeout(Duration::from_millis(if meter { 100 } else { 900 })) } else { rx.recv().map_err(|_| RecvTimeoutError::Disconnected) } {
                     Ok(c) => c,
                     Err(RecvTimeoutError::Timeout) => Cmd::Refresh,
                     Err(_) => break,

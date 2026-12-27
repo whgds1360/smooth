@@ -178,6 +178,8 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
         "quick-edit" => What::Quick(Quick::EditTiles),
         "wifi" => What::Quick(Quick::Wifi),
         "bluetooth" => What::Quick(Quick::Bluetooth),
+        "input" => What::Quick(Quick::Input),
+        "quick-wired" => { st.net.bluetooth = None; st.sound.input.id = "demo".into(); What::Quick(Quick::Main) }
         "sound" => What::Quick(Quick::Sound),
         "power" => What::Quick(Quick::Power),
         "power-system" => {
@@ -369,7 +371,7 @@ fn new_version(newer: bool) -> Update {
     ];
     let version = if newer { Version(own.0, own.1 + 1, 0) } else { own };
     let release = Release { version, notes, url: String::new(), api: String::new(), size: 1, sum: String::new(), page: String::new() };
-    Update { release: Some(release), stage: Stage::Rest, looked: Some(Date::new(2026, 5, 14).at(16 * 60)) }
+    Update { recommended11: false, alternate: Some(release.clone()), win11: false, selected_build: Some(false), release: Some(release), stage: Stage::Rest, looked: Some(Date::new(2026, 5, 14).at(16 * 60)) }
 }
 
 fn agent(title: &str, phase: Phase) -> Agent {
@@ -584,6 +586,7 @@ fn demo(dark: bool, wall: Option<&str>, accent: Option<Color>) -> State {
     let dev = |id: &str, name: &str, h| os::audio::Device { id: id.into(), name: name.into(), headphones: h };
     let ses = |exe: &str, volume, muted| os::audio::Session { exe: exe.into(), volume, muted, playing: true };
     st.sound = os::audio::Sound {
+        input: Default::default(),
         volume: 0.62,
         muted: false,
         device: "a".into(),

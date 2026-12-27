@@ -4,7 +4,7 @@ use serde_json::Value;
 use std::fmt;
 
 /// Where releases come from.
-pub const REPO: &str = "fursonek/smooth";
+pub const REPO: &str = "whgds1360/smooth";
 /// The file of a release that is the program.
 const FILE: &str = "smooth.exe";
 /// Nothing this program has a reason to be bigger than.
@@ -52,12 +52,19 @@ pub struct Release {
 
 /// The answer of `/repos/…/releases/latest`. A release that lacks anything needed to check the file is none.
 pub fn read(json: &str) -> Option<Release> {
+    read_build(json, false)
+}
+
+pub fn read_build(json: &str, win11: bool) -> Option<Release> {
     let v: Value = serde_json::from_str(json).ok()?;
     let text = |v: &Value, k: &str| v.get(k).and_then(Value::as_str).unwrap_or("").to_string();
     if ["draft", "prerelease"].iter().any(|k| v.get(k).and_then(Value::as_bool).unwrap_or(false)) {
         return None;
     }
-    let file = v.get("assets")?.as_array()?.iter().find(|a| text(a, "name") == FILE)?;
+    let files = v.get("assets")?.as_array()?;
+    let name = if win11 { "smooth-windows-11.exe" } else { "smooth-windows-10.exe" };
+    let file = files.iter().find(|a| text(a, "name") == name)
+        .or_else(|| files.iter().find(|a| !win11 && text(a, "name") == FILE))?;
     let digest = text(file, "digest").to_lowercase();
     let r = Release {
         version: Version::parse(&text(&v, "tag_name"))?,
@@ -68,7 +75,7 @@ pub fn read(json: &str) -> Option<Release> {
         sum: digest.strip_prefix("sha256:")?.into(),
         page: text(&v, "html_url"),
     };
-    let ours = r.url.starts_with(&format!("https://github.com/{REPO}/releases/download/"))
+    let ours = r.url == format!("https://github.com/{REPO}/releases/download/{}/{}", text(&v, "tag_name"), text(file, "name"))
         && r.api.starts_with(&format!("https://api.github.com/repos/{REPO}/releases/assets/"))
         && r.page.starts_with(&format!("https://github.com/{REPO}/releases/"));
     let whole = r.sum.len() == 64 && r.sum.bytes().all(|b| b.is_ascii_hexdigit()) && (1..=LARGEST).contains(&r.size);
@@ -155,16 +162,32 @@ mod tests {
 
     fn answer(change: impl Fn(&mut Value)) -> Option<Release> {
         let mut v = serde_json::json!({
-            "tag_name": "v0.3.0", "draft": false, "prerelease": false, "html_url": "https://github.com/fursonek/smooth/releases/tag/v0.3.0",
+            "tag_name": "v0.3.0", "draft": false, "prerelease": false, "html_url": "https://github.com/whgds1360/smooth/releases/tag/v0.3.0",
             "body": "## New\r\n\r\n- **Updates** from the [program](https://x.y/z) itself,\r\n  with `notes`\r\n* Second\r\n\r\nThanks!\r\n",
             "assets": [{
                 "name": "smooth.exe", "size": 3000000, "digest": "sha256:BA7816BF8F01CFEA414140DE5DAE2223B00361A396177A9CB410FF61F20015AD",
-                "url": "https://api.github.com/repos/fursonek/smooth/releases/assets/1",
-                "browser_download_url": "https://github.com/fursonek/smooth/releases/download/v0.3.0/smooth.exe",
+                "url": "https://api.github.com/repos/whgds1360/smooth/releases/assets/1",
+                "browser_download_url": "https://github.com/whgds1360/smooth/releases/download/v0.3.0/smooth.exe",
             }],
         });
         change(&mut v);
         read(&v.to_string())
+    }
+
+    #[test]
+    fn versioned_windows_builds_are_distinct() {
+        let r = answer(|v| {
+            assert!(read_build(&v.to_string(), true).is_none());
+            for n in [10, 11] {
+                let mut file = v["assets"][0].clone();
+                let name = format!("smooth-windows-{n}.exe");
+                file["name"] = name.clone().into();
+                file["browser_download_url"] = format!("https://github.com/{REPO}/releases/download/v0.3.0/{name}").into();
+                v["assets"].as_array_mut().unwrap().push(file);
+            }
+            assert!(read_build(&v.to_string(), true).unwrap().url.ends_with("-11.exe"));
+        }).unwrap();
+        assert!(r.url.ends_with("-10.exe"));
     }
 
     #[test]
@@ -192,8 +215,8 @@ mod tests {
         assert_eq!(answer(|v| v["assets"][0]["digest"] = Value::Null), None);
         assert_eq!(answer(|v| v["assets"][0]["digest"] = "sha256:12".into()), None);
         assert_eq!(answer(|v| v["assets"][0]["size"] = (1u64 << 40).into()), None);
-        assert_eq!(answer(|v| v["assets"][0]["browser_download_url"] = "https://github.com/fursonek/smooth-shell/releases/download/v0.3.0/smooth.exe".into()), None);
-        assert_eq!(answer(|v| v["assets"][0]["browser_download_url"] = "http://github.com/fursonek/smooth/releases/download/v0.3.0/smooth.exe".into()), None);
+        assert_eq!(answer(|v| v["assets"][0]["browser_download_url"] = "https://github.com/whgds1360/smooth-shell/releases/download/v0.3.0/smooth.exe".into()), None);
+        assert_eq!(answer(|v| v["assets"][0]["browser_download_url"] = "http://github.com/whgds1360/smooth/releases/download/v0.3.0/smooth.exe".into()), None);
         assert_eq!(read(r#"{"message": "Not Found"}"#), None);
     }
     #[test]

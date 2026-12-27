@@ -137,6 +137,22 @@ impl App {
                 self.after(Tick::Windows, 200);
             }
 
+            Act::MicMute => {
+                let _ = self.to.audio.send(audio::Cmd::ToggleMic);
+            }
+            Act::MusicVolume(_) => {
+                self.st.music_volume ^= true;
+                self.dirty |= topic::MEDIA;
+            }
+            Act::CloseMusic => {
+                if let Some(t) = self.st.track.take() {
+                    self.st.dismissed = Some((t.app, t.title, t.artist));
+                    self.st.music_volume = false;
+                    self.st.cover = None;
+                    let _ = self.to.media.send(media::Cmd::Stop);
+                    self.dirty |= topic::MEDIA;
+                }
+            }
             Act::Media(c) => {
                 if c == media::Cmd::Toggle {
                     // Do not wait for the player to answer.
@@ -293,7 +309,9 @@ impl App {
                 let _ = self.to.net.send(net::Cmd::Disconnect);
             }
             Act::Output(id) => {
-                self.st.sound.device.clone_from(&id);
+                if !self.st.sound.input.devices.iter().any(|d| d.id == id) {
+                    self.st.sound.device.clone_from(&id);
+                }
                 let _ = self.to.audio.send(audio::Cmd::Device(id));
                 self.dirty |= topic::SOUND;
             }
@@ -356,7 +374,8 @@ impl App {
                         // Our own panel should not be in the picture.
                         std::thread::sleep(Duration::from_millis(350));
                     }
-                    util::open(&u);
+                    if u == "powercfg.cpl" { util::run("control.exe", "powercfg.cpl", false); }
+                    else { util::open(&u); }
                 });
             }
             Act::Reveal(p) => {
@@ -392,7 +411,19 @@ impl App {
                 self.dirty |= topic::VIEW | topic::LIMITS;
             }
             Act::LookForUpdate => self.look_for_update(),
+            Act::Build(os) => {
+                let u = &mut self.st.update;
+                if u.busy() { return; }
+                if os != u.win11 {
+                    if u.alternate.is_none() { return; }
+                    std::mem::swap(&mut u.release, &mut u.alternate);
+                    u.win11 = os;
+                }
+                u.selected_build = Some(os);
+                self.dirty |= topic::UPDATE;
+            }
             Act::Update => {
+                if self.st.update.selected_build != Some(self.st.update.win11) { return; }
                 if let (Some(r), false) = (self.st.update.newer().cloned(), self.st.update.busy()) {
                     self.st.update.stage = Stage::Fetching(0.0);
                     self.dirty |= topic::UPDATE;

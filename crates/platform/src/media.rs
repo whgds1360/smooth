@@ -54,6 +54,7 @@ impl PartialEq for Track {
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Cmd {
+    Stop,
     /// Sessions came or went; look again.
     Sessions,
     /// Something about the current one changed.
@@ -177,6 +178,12 @@ pub fn start(post: Post<Option<Track>>) -> Sender<Cmd> {
             if let Some(w) = &watch {
                 let s = &w.session;
                 let _ = match cmd {
+                    Cmd::Stop => {
+                        if !s.TryStopAsync().and_then(|a| a.join()).unwrap_or(false) {
+                            let _ = s.TryPauseAsync().and_then(|a| a.join());
+                        }
+                        Ok(())
+                    }
                     Cmd::Toggle => s.TryTogglePlayPauseAsync().map(|_| ()),
                     Cmd::Next => s.TrySkipNextAsync().map(|_| ()),
                     Cmd::Prev => s.TrySkipPreviousAsync().map(|_| ()),

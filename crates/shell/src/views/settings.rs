@@ -623,6 +623,7 @@ fn rows(l: &mut List, p: Page) {
                 l.ui.spot(row, name, ROW_RADIUS, Act::None).status_group = Some(group);
             }
             l.section(tr("Clock and status"));
+            l.toggle(tr("Show microphone"), "", cfg.bar.show_mic, |c| c.bar.show_mic ^= true);
             l.toggle(tr("Keyboard language"), "", cfg.bar.show_language, |c| c.bar.show_language ^= true);
             l.toggle(tr("Show date"), "", cfg.bar.show_date, |c| c.bar.show_date ^= true);
             l.toggle(tr("Show album cover"), "", cfg.bar.show_cover, |c| c.bar.show_cover ^= true);

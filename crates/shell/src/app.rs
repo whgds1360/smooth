@@ -711,8 +711,8 @@ impl App {
                 self.dirty |= topic::APPS | topic::PILL;
             }
             Tick::Update => {
-                if self.st.cfg.general.updates && !self.st.update.busy() {
-                    crate::update::look(&self.link);
+                if self.st.cfg.general.updates {
+                    if !self.st.update.busy() && self.st.update.stage != Stage::Looking { crate::update::look(&self.link, false); }
                     self.after(Tick::Update, LOOK);
                 }
             }
@@ -922,6 +922,11 @@ impl App {
         match m {
             Msg::Key(k) => self.key(k),
             Msg::Track(t) => {
+                if let Some(song) = &t {
+                    let key = (song.app.clone(), song.title.clone(), song.artist.clone());
+                    if st.dismissed.as_ref() == Some(&key) && !song.playing { return; }
+                    st.dismissed = None;
+                }
                 let new = t.as_ref().and_then(|t| t.cover.clone());
                 match new {
                     Some(p) => {
@@ -943,7 +948,7 @@ impl App {
             }
             Msg::Sound(s) => {
                 // While a slider is being dragged it knows better.
-                let mine = matches!(&self.grab, crate::input::Grab::Slide(Slide::Volume | Slide::App(_), ..));
+                let mine = matches!(&self.grab, crate::input::Grab::Slide(Slide::Mic | Slide::Volume | Slide::App(_), ..));
                 if !mine && st.sound != s {
                     st.sound = s;
                     self.dirty |= topic::SOUND;
@@ -1100,7 +1105,7 @@ impl App {
                 }
                 self.limits();
             }
-            Msg::Release(a) => self.newest(a),
+            Msg::Release(manual, a) => self.newest(manual, a),
             Msg::Fetched(v) => {
                 if st.update.busy() {
                     st.update.stage = Stage::Fetching(v);
@@ -1665,7 +1670,8 @@ impl App {
     }
     /// Have ready what a panel is going to show.
     fn prepare(&mut self, w: &What) {
-        let watch = matches!(w, What::Quick(Quick::Sound));
+        let watch = matches!(w, What::Quick(Quick::Sound) | What::Home);
+        let _ = self.to.audio.send(audio::Cmd::Meter(matches!(w, What::Quick(Quick::Input))));
         let _ = self.to.audio.send(audio::Cmd::Watch(watch));
         match w {
             What::Start => {
@@ -1698,7 +1704,7 @@ impl App {
                     _ => {}
                 }
             }
-            What::Update if self.st.update.release.is_none() => self.look_for_update(),
+            What::Update if self.st.cfg.general.updates && self.st.update.release.is_none() => self.look_for_update(),
             What::Widget(Island::Wallpaper) => jobs::wallpapers(&self.link),
             What::Widget(Island::Ai) => self.after(Tick::Limits, 0),
             What::Widget(Island::ScreenTime) => {
@@ -1737,6 +1743,7 @@ impl App {
         if matches!(p.what, What::Welcome(_)) && !self.st.cfg.general.welcomed {
             self.set(|c| c.general.welcomed = true);
         }
+        let _ = self.to.audio.send(audio::Cmd::Meter(false));
         let _ = self.to.audio.send(audio::Cmd::Watch(false));
         self.focus = None;
         self.soft = false;
@@ -2000,10 +2007,11 @@ impl App {
         if !self.st.update.busy() {
             self.st.update.stage = Stage::Looking;
             self.dirty |= topic::UPDATE;
-            crate::update::look(&self.link);
+            crate::update::look(&self.link, true);
         }
     }
-    fn newest(&mut self, a: Answer) {
+    fn newest(&mut self, manual: bool, a: Answer) {
+        if !manual && (!self.st.cfg.general.updates || self.st.update.stage == Stage::Looking || self.panel() == Some(&What::Update)) { return; }
         let u = &mut self.st.update;
         if u.busy() {
             return;
@@ -2011,8 +2019,15 @@ impl App {
         let asked = u.stage == Stage::Looking;
         u.stage = Stage::Rest;
         match a {
-            Answer::Newest(r) => (u.release, u.looked) = (Some(r), Some(util::local_now())),
-            Answer::Nothing => u.looked = Some(util::local_now()),
+            Answer::Newest(r, alt, win11) => {
+                u.release = Some(r);
+                u.alternate = alt;
+                u.win11 = win11;
+                u.recommended11 = util::win11();
+                u.selected_build = (win11 == u.recommended11).then_some(win11);
+                u.looked = Some(util::local_now());
+            }
+            Answer::Nothing => { u.release = None; u.alternate = None; u.looked = Some(util::local_now()); }
             Answer::Silence => {
                 if asked {
                     u.stage = Stage::Failed(tr("GitHub does not answer").into());
@@ -2023,6 +2038,7 @@ impl App {
         self.dirty |= topic::UPDATE;
         // Told once for each version, and not while somebody wants quiet. A later look tells it then.
         let Some(v) = self.st.update.newer().map(|r| r.version) else { return };
+        if manual { self.open(What::Update, None, None); }
         let looking = asked || matches!(self.panel(), Some(What::Update));
         if (looking || !self.quiet() && !self.game) && self.memory.tell(v) {
             let _ = store::save(&crate::update::memory_file(), &self.memory);
@@ -2129,7 +2145,10 @@ impl App {
             self.after(Tick::Limits, 0);
         }
         if now.general.updates && !was.general.updates {
-            self.look_for_update();
+            self.after(Tick::Update, 0);
+        } else if was.general.updates && !now.general.updates {
+            self.cancel(Tick::Update);
+            if !self.st.update.busy() { self.st.update = Default::default(); }
         }
         if was.feeds.github != now.feeds.github {
             self.st.github.clear();

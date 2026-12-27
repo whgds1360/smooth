@@ -151,8 +151,8 @@ pub fn size(st: &State, ctx: Ctx, q: Quick) -> (f32, f32) {
         }
         Quick::EditTiles => PAD * 2.0 + 48.0 + QuickTile::ALL.len() as f32 * EDIT_ROW,
         Quick::Wifi | Quick::Bluetooth => 440.0,
-        Quick::Sound => (PAD * 2.0 + 48.0 + 28.0 + st.sound.devices.len() as f32 * 44.0 + 44.0 + st.sound.sessions.len().max(1) as f32 * 56.0).min(620.0),
-        Quick::Power => PAD * 2.0 + 48.0 + if st.battery.is_some() { 76.0 } else { 0.0 } + if available_mode(st).is_some() { 80.0 } else { 32.0 } + 28.0 + st.plans.len() as f32 * 42.0 + 44.0,
+        Quick::Sound | Quick::Input => (PAD * 2.0 + 48.0 + sound_height(st, q)).min(620.0),
+        Quick::Power => PAD * 2.0 + 48.0 + if st.battery.is_some() { 76.0 } else { 0.0 } + if available_mode(st).is_some() { 80.0 } else { 0.0 } + 28.0 + st.plans.len() as f32 * 42.0 + 44.0,
     };
     (W, h.min(ctx.h - 24.0))
 }
@@ -177,14 +177,41 @@ pub fn draw(ui: &mut Ui, q: Quick) {
         }
         Quick::Wifi => wifi(ui, a),
         Quick::Bluetooth => bluetooth(ui, a),
-        Quick::Sound => {
+        Quick::Sound | Quick::Input => {
             let mut a = a;
-            head(ui, &mut a, tr("Sound"), None);
-            let st = ui.st;
-            ui.out.body = Some((a, 28.0 + st.sound.devices.len() as f32 * 44.0 + 44.0 + st.sound.sessions.len().max(1) as f32 * 56.0));
+            let input = q == Quick::Input;
+            let tabs = ui.st.net.bluetooth.is_some();
+            head(ui, &mut a, if input && !tabs { tr("Microphone") } else { tr("Sound") }, None);
+            if tabs {
+                ui.segments(a.cut_top(36.0), &[
+                    (tr("Output").into(), !input, Act::Open(What::Quick(Quick::Sound))),
+                    (tr("Input").into(), input, Act::Open(What::Quick(Quick::Input))),
+                ]);
+                a.cut_top(8.0);
+            }
+            ui.out.body = Some((a, sound_height(ui.st, q) - if tabs { 44.0 } else { 0.0 }));
         }
         Quick::Power => power(ui, a),
     }
+}
+
+fn sound_height(st: &State, q: Quick) -> f32 {
+    let tabs = if st.net.bluetooth.is_some() { 44.0 } else { 0.0 };
+    tabs + if q == Quick::Input {
+        112.0 + st.sound.input.devices.len() as f32 * 44.0 + st.in_use.microphone.len() as f32 * 26.0
+    } else {
+        72.0 + st.sound.devices.len() as f32 * 44.0 + st.sound.sessions.len().max(1) as f32 * 56.0
+    }
+}
+
+pub fn mic_icon(st: &State) -> char {
+    if st.sound.input.muted { '\u{EC54}' } else { g::MIC }
+}
+pub fn mic_tip(st: &State) -> String {
+    if st.sound.input.id.is_empty() { return tr("Not available").into(); }
+    let mut text = format!("{} · {}", tr("Microphone"), if st.sound.input.muted { tr("Off") } else { tr("On") });
+    for m in &st.in_use.microphone { text.push_str(&format!(" · {} {}", st.app_name(m), tr("is listening"))); }
+    text
 }
 
 fn head(ui: &mut Ui, a: &mut Rect, title: &str, switch: Option<(bool, Act)>) {
@@ -203,11 +230,14 @@ fn head(ui: &mut Ui, a: &mut Rect, title: &str, switch: Option<(bool, Act)>) {
 fn wide(ui: &mut Ui, r: Rect, glyph: char, title: &str, sub: &str, on: bool, act: Act, more: Option<Act>) {
     let c = ui.c;
     ui.p.fill(r, 17.0, if on { c.accent.alpha(0.24) } else { c.card });
-    let s = ui.spot(r, &format!("{title}: {sub}"), 17.0, act);
+    let audio = matches!(act, Act::Mute | Act::MicMute);
+    let primary = if audio { more.clone().unwrap_or_else(|| act.clone()) } else { act.clone() };
+    let s = ui.spot(r, &format!("{title}: {sub}"), 17.0, primary);
     s.role = Role::Toggle(on);
     let mut a = r.inset(11.0, 0.0);
     let i = a.cut_left(36.0).center(36.0, 36.0);
     ui.p.circle(i.cx(), i.cy(), 18.0, if on { c.accent } else { c.track });
+    if audio { ui.spot(i, title, 18.0, act).role = Role::Toggle(on); }
     ui.p.icon(glyph, i, 16.0, if on { c.on_accent } else { c.text });
     a.cut_left(10.0);
     if let Some(m) = more {
@@ -298,6 +328,9 @@ fn main(ui: &mut Ui, mut a: Rect) {
     let (st, c) = (ui.st, ui.c);
     let n = &st.net;
     let row = a.cut_top(62.0).columns(2, 8.0);
+    let separate = n.bluetooth.is_none();
+    let sound_at = row[0];
+    let row = if separate { [row[1], row[0]] } else { [row[0], row[1]] };
     let name = if n.name.is_empty() { tr("Not connected") } else { &n.name };
     match n.wifi {
         Some(on) if n.wireless || n.name.is_empty() => {
@@ -321,13 +354,18 @@ fn main(ui: &mut Ui, mut a: Rect) {
         Some(d) => &d.name,
         None => tr("On"),
     };
-    wide(ui, row[1], g::BLUETOOTH, "Bluetooth", sub, bt, Act::Bluetooth(!bt), n.bluetooth.map(|_| Act::Open(What::Quick(Quick::Bluetooth))));
+    if !separate { wide(ui, row[1], g::BLUETOOTH, "Bluetooth", sub, bt, Act::Bluetooth(!bt), n.bluetooth.map(|_| Act::Open(What::Quick(Quick::Bluetooth)))); }
     a.cut_top(8.0);
     let row = a.cut_top(62.0).columns(2, 8.0);
+    if separate {
+        let mic = &st.sound.input;
+        let sub = if mic.id.is_empty() { tr("Not available") } else if mic.muted { tr("Off") } else { tr("On") };
+        wide(ui, row[0], mic_icon(st), tr("Microphone"), sub, !mic.id.is_empty() && !mic.muted, Act::MicMute, Some(Act::Open(What::Quick(Quick::Input))));
+    }
     let out = st.sound.devices.iter().find(|d| d.id == st.sound.device);
     wide(
         ui,
-        row[0],
+        if separate { sound_at } else { row[0] },
         if out.is_some_and(|d| d.headphones) { g::HEADPHONES } else { g::SPEAKER },
         tr("Sound"),
         out.map_or(tr("No output"), |d| &d.name),
@@ -386,10 +424,9 @@ fn main(ui: &mut Ui, mut a: Rect) {
         foot.cut_left(6.0);
         let left = b.minutes.map(|m| format!(" · {}", smooth_core::date::span(m as i64 * 60))).unwrap_or_default();
         ui.text(&format!("{}%{left}", b.percent), foot, 12.5, 400, c.dim);
-    } else if let Some(m) = st.in_use.microphone.first() {
-        ui.p.icon(g::MIC, foot.cut_left(20.0), 14.0, c.warn);
-        foot.cut_left(6.0);
-        ui.text(&format!("{} {}", st.app_name(m), tr("is listening")), foot, 12.5, 400, c.dim);
+    } else if !st.sound.input.id.is_empty() {
+        let tip = mic_tip(st);
+        ui.icon_button(foot.cut_left(32.0), mic_icon(st), &tip, Act::MicMute).tip = Some(tip.clone());
     }
 }
 
@@ -456,8 +493,6 @@ fn power(ui: &mut Ui, mut a: Rect) {
         let items: Vec<_> = [Mode::Efficiency, Mode::Balanced, Mode::Performance].into_iter().map(|x| (mode_name(x).to_string(), x == m, Act::Mode(x))).collect();
         ui.segments(a.cut_top(40.0), &items);
         a.cut_top(12.0);
-    } else {
-        ui.text(tr("Modes require the Balanced plan"), a.cut_top(32.0), 12.0, 400, c.dim);
     }
     ui.text(tr("Plan"), a.cut_top(28.0).inset(4.0, 0.0), 12.5, 600, c.dim);
     for p in &st.plans {
@@ -465,7 +500,7 @@ fn power(ui: &mut Ui, mut a: Rect) {
         choice(ui, r, &p.name, p.active, Act::Plan(p.id));
     }
     a.cut_top(8.0);
-    ui.button(a.cut_top(36.0), None, tr("Power settings"), Kind::Normal, Act::Url("ms-settings:powersleep".into()));
+    ui.button(a.cut_top(36.0), None, tr("Power settings"), Kind::Normal, Act::Url("powercfg.cpl".into()));
 }
 
 fn choice(ui: &mut Ui, r: Rect, label: &str, on: bool, act: Act) {
@@ -544,6 +579,27 @@ pub fn body(ui: &mut Ui, q: Quick) {
                 }
                 ui.text(&d.name, rect(r.x, r.y + 4.0, r.w, 20.0), 13.0, 600, c.text);
                 ui.text(if d.connected { tr("Connected") } else { tr("Paired") }, rect(r.x, r.y + 22.0, r.w, 16.0), 11.5, 400, c.dim);
+            }
+        }
+        Quick::Input => {
+            let mic = &st.sound.input;
+            let mut line = a.cut_top(40.0);
+            let tip = mic_tip(st);
+            ui.icon_button(line.cut_left(40.0), mic_icon(st), &tip, Act::MicMute).tip = Some(tip.clone());
+            if !mic.id.is_empty() {
+                ui.slider(line, mic.volume, None, tr("Microphone"), Slide::Mic);
+            } else {
+                ui.text(tr("Not available"), line, 13.0, 400, c.dim);
+            }
+            let level = a.cut_top(22.0).inset(5.0, 8.0);
+            ui.p.fill(level, 3.0, c.track);
+            ui.p.fill(rect(level.x, level.y, level.w * mic.peak.clamp(0.0, 1.0), level.h), 3.0, c.good);
+            ui.text(tr("Input"), a.cut_top(32.0), 13.0, 600, c.dim);
+            for d in &mic.devices {
+                choice(ui, a.cut_top(44.0).inset(0.0, 2.0), &d.name, d.id == mic.id, Act::Output(d.id.clone()));
+            }
+            for m in &st.in_use.microphone {
+                ui.text(&format!("{} {}", st.app_name(m), tr("is listening")), a.cut_top(26.0), 12.5, 400, c.warn);
             }
         }
         Quick::Sound => {

@@ -29,4 +29,6 @@ jobs:
       - name: It says what it should
         run: test "$(target/release/smooth.exe --version | tr -d '\r')" = "Smooth ${TAG#v}"
       # Running copies look for a file of this name, and compare it with the sum GitHub keeps.
-      - run: gh release create "$TAG" target/release/smooth.exe --verify-tag --title "Smooth ${TAG#v}" --notes-file notes.md
+      - run: |
+          cp target/release/smooth.exe target/release/smooth-windows-10.exe
+          gh release create "$TAG" target/release/smooth-windows-10.exe --verify-tag --title "Smooth ${TAG#v}" --notes-file notes.md
