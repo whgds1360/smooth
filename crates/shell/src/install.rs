@@ -39,9 +39,48 @@ fn registered(command: &str, path: &Path) -> bool {
     command.trim().eq_ignore_ascii_case(&startup_command(path))
 }
 
+fn disabled_by_windows() -> bool {
+    util::reg_bytes(HKEY_CURRENT_USER, APPROVED, APP).is_some_and(|b| b.first().is_some_and(|b| b & 1 != 0))
+}
+
 pub fn autostart() -> bool {
-    let off = util::reg_bytes(HKEY_CURRENT_USER, APPROVED, APP).is_some_and(|b| b.first().is_some_and(|b| b & 1 != 0));
-    !off && util::reg_text(HKEY_CURRENT_USER, RUN, APP).is_some_and(|value| registered(&value, &exe()))
+    !disabled_by_windows() && util::reg_text(HKEY_CURRENT_USER, RUN, APP).is_some_and(|value| registered(&value, &exe()))
+}
+
+fn updated_startup(previous: Option<&str>, disabled: bool, path: &Path) -> Option<String> {
+    let old = previous?.trim();
+    if disabled || !path.is_absolute() || registered(old, path) {
+        return None;
+    }
+    // Only migrate the command written by Smooth, never a custom launcher.
+    let source = old.strip_prefix('"')?.strip_suffix("\" --startup")?;
+    if source.contains('"') || !source.to_ascii_lowercase().ends_with(".exe") {
+        return None;
+    }
+    Some(startup_command(path))
+}
+
+pub fn migrate_startup() -> Done {
+    let old = util::reg_text(HKEY_CURRENT_USER, RUN, APP);
+    if let Some(command) = updated_startup(old.as_deref(), disabled_by_windows(), &exe()) {
+        util::reg_set_text(HKEY_CURRENT_USER, RUN, APP, &command)?;
+        if !autostart() {
+            return Err(wrong(tr("Start with Windows")));
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn update_moves_only_an_enabled_smooth_entry() {
+    let old = r#""C:\Users\user\Downloads\smooth (6).exe" --startup"#;
+    let new = Path::new(r"C:\New Folder\Smooth.exe");
+    let command = startup_command(new);
+    assert_eq!(updated_startup(Some(old), false, new).as_ref(), Some(&command));
+    assert_eq!(updated_startup(Some(&command), false, new), None);
+    assert_eq!(updated_startup(Some(old), true, new), None);
+    assert_eq!(updated_startup(None, false, new), None);
+    assert_eq!(updated_startup(Some("custom --try"), false, new), None);
 }
 
 pub fn set_autostart(on: bool) -> Done {

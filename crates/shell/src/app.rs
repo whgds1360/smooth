@@ -2061,6 +2061,12 @@ impl App {
         let was = self.memory.clone();
         let own = Version::own();
         let news = self.memory.begin(own);
+        if news == Some(News::Updated) && !self.run.trial && !self.run.hands_off {
+            if let Err(e) = crate::install::migrate_startup() {
+                self.say(tr("Start with Windows"), &e.to_string());
+            }
+            self.st.autostart = crate::install::autostart();
+        }
         if self.memory != was {
             crate::install::refresh();
             let _ = store::save(&crate::update::memory_file(), &self.memory);
