@@ -22,6 +22,30 @@ use windows::Win32::System::WinRT::Composition::ICompositorDesktopInterop;
 use windows::UI::Composition::Desktop::DesktopWindowTarget;
 use windows::UI::Composition::*;
 
+// Match Glass::pin: the page keeps its final dimensions while the glass morphs.
+// DWM is outside the glass clip, so wait until the entire slot is inside it.
+fn pinned_preview(live: Rect, target: Rect, anchor: (f32, f32), slot: Rect) -> Option<Rect> {
+    let x = live.x + (live.w - target.w) * anchor.0;
+    let y = live.y + (live.h - target.h) * anchor.1;
+    let r = slot.offset(x.round(), y.round());
+    (r.x >= live.x && r.y >= live.y && r.right() <= live.right() && r.bottom() <= live.bottom()).then_some(r)
+}
+
+#[test]
+fn preview_tracks_current_anchor_and_never_escapes() {
+    let target = rect(900.0, 400.0, 300.0, 200.0);
+    let slot = rect(12.0, 40.0, 276.0, 148.0);
+    for x in [20.0, 370.0, 120.0, 900.0] {
+        let live = rect(x, 400.0, 300.0, 200.0);
+        assert_eq!(pinned_preview(live, target, (0.5, 1.0), slot), Some(slot.offset(x, 400.0)));
+    }
+    let small = rect(100.0, 400.0, 160.0, 200.0);
+    assert!(pinned_preview(small, target, (0.5, 1.0), slot).is_none());
+    let tall = rect(100.0, 300.0, 300.0, 300.0);
+    assert_eq!(pinned_preview(tall, target, (0.5, 1.0), slot).unwrap().y, 440.0);
+    assert_eq!(pinned_preview(tall, target, (0.5, 0.0), slot).unwrap().y, 340.0);
+}
+
 /// Something open on a screen.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Panel {
@@ -166,6 +190,8 @@ pub struct Overlay {
     lens: Lens,
     thumbs: Thumbs,
     thumbs_at: Option<Instant>,
+    preview_ready: Instant,
+    preview_fade: Duration,
     strip: Option<Strip>,
     top_strip: Option<Strip>,
     replacing_taskbar: bool,
@@ -234,6 +260,8 @@ impl Overlay {
             lens: Lens::new(gfx)?,
             thumbs: Thumbs::new(show),
             thumbs_at: None,
+            preview_ready: Instant::now(),
+            preview_fade: Duration::ZERO,
             strip: None,
             top_strip: None,
             replacing_taskbar: false,
@@ -499,6 +527,12 @@ impl Overlay {
             match (slot.as_mut(), want) {
                 (Some(s), Some(p)) => {
                     let r = rect_of(&p);
+                    if s.what != p.what && matches!(p.what, What::Windows(_)) {
+                        self.thumbs.clear();
+                        self.thumbs_at = None;
+                        self.preview_ready = self.preview_ready.max(Instant::now() + motion.content_out());
+                        self.preview_fade = motion.content_in().mul_f32(0.65);
+                    }
                     let changed_edge = s.glass.anchor() != anchor;
                     if changed_edge { s.glass.set_anchor(anchor.0, anchor.1)?; }
                     let spring = if anchor_island(&p.what).is_some() && (changed_edge || s.what != p.what) {
@@ -522,6 +556,10 @@ impl Overlay {
                         _ => (source(&p).cx(), if anchor.1 == 1.0 { r.bottom() } else { r.y }),
                     };
                     let time = if p.what == What::Switcher { motion.popover().mul_f32(0.6) } else { motion.popover() };
+                    if matches!(p.what, What::Windows(_)) {
+                        self.preview_ready = Instant::now() + time.mul_f32(if origin(&p.what).is_some() { 1.6 } else { 1.0 });
+                        self.preview_fade = motion.content_in().mul_f32(0.5);
+                    }
                     if let Some((x, y)) = origin(&p.what) {
                         s.glass.expand_from((x * self.scale, y * self.scale), time.mul_f32(1.6), 0.04)?;
                     } else {
@@ -531,6 +569,10 @@ impl Overlay {
                 }
                 (Some(_), None) => {
                     let s = slot.take().unwrap();
+                    if matches!(s.what, What::Windows(_)) {
+                        self.thumbs.clear();
+                        self.thumbs_at = None;
+                    }
                     if let Some((x, y)) = origin(&s.what) {
                         s.glass.shrink(Some((x * self.scale, y * self.scale)), motion.popover().mul_f32(1.3))?;
                     } else {
@@ -628,6 +670,10 @@ impl Overlay {
     }
     /// Live pictures of windows belong to the compositor, not to our glass, so they are placed by hand.
     fn pictures(&mut self, motion: Motion) {
+        if self.pop.as_ref().is_some_and(|s| matches!(s.what, What::Windows(_))) {
+            self.thumbs_at = Some(self.preview_ready.max(Instant::now()));
+            return;
+        }
         let list = self.wanted_pictures();
         if list.is_empty() {
             self.thumbs.clear();
@@ -945,8 +991,23 @@ impl Overlay {
         });
         if self.thumbs_at.is_some_and(|t| now >= t) {
             self.thumbs_at = None;
-            let list = self.wanted_pictures();
-            self.thumbs.show(&list, 9.0 * self.scale);
+            if let Some(s) = self.pop.as_ref().filter(|s| matches!(s.what, What::Windows(_))) {
+                let live = s.glass.shape(now).rect;
+                let target = s.glass.target().rect;
+                let list: Vec<_> = s.page.out.thumbs.iter().filter_map(|(id, r)| {
+                    pinned_preview(live, target, s.glass.anchor(), px(*r, self.scale)).map(|r| (*id, r))
+                }).collect();
+                let alpha = if self.preview_fade.is_zero() { 1.0 } else {
+                    (now.saturating_duration_since(self.preview_ready).as_secs_f32() / self.preview_fade.as_secs_f32()).min(1.0)
+                };
+                self.thumbs.present(&list, 9.0 * self.scale, alpha);
+                if alpha < 1.0 || !s.glass.settled(now) {
+                    self.thumbs_at = Some(now + Duration::from_millis(8));
+                }
+            } else {
+                let list = self.wanted_pictures();
+                self.thumbs.show(&list, 9.0 * self.scale);
+            }
         }
         soon(self.thumbs_at);
         let panels = &self.panels;

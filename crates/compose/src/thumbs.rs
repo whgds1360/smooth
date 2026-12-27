@@ -26,6 +26,8 @@ struct Tree {
 }
 
 pub struct Thumbs {
+    opacity: f32,
+    fade: Option<IDCompositionEffectGroup>,
     win: HWND,
     tree: Option<Tree>,
     shown: Vec<Pic>,
@@ -44,7 +46,7 @@ struct Pic {
 
 impl Thumbs {
     pub fn new(win: isize) -> Thumbs {
-        Thumbs { win: HWND(win as _), tree: None, shown: vec![] }
+        Thumbs { win: HWND(win as _), tree: None, shown: vec![], opacity: 1.0, fade: None }
     }
     fn tree(&mut self) -> Option<&Tree> {
         if self.tree.is_none() {
@@ -63,9 +65,13 @@ impl Thumbs {
     }
     /// Show exactly these windows at these places, in pixels of our window. Each is fitted inside its place.
     pub fn show(&mut self, list: &[(isize, Rect)], radius: f32) {
-        if self.shown.len() == list.len() && self.shown.iter().zip(list).all(|(a, b)| a.source == b.0 && a.at == b.1) {
+        self.present(list, radius, 1.0);
+    }
+    pub fn present(&mut self, list: &[(isize, Rect)], radius: f32, opacity: f32) {
+        if self.opacity == opacity && self.shown.len() == list.len() && self.shown.iter().zip(list).all(|(a, b)| a.source == b.0 && a.at == b.1) {
             return;
         }
+        self.opacity = opacity;
         let mut old = std::mem::take(&mut self.shown);
         for (source, at) in list {
             // Starting over makes it blink, so one that has only moved is moved. Rounding to whole
@@ -82,6 +88,12 @@ impl Thumbs {
         }
         if let Some(t) = &self.tree {
             unsafe {
+                if self.fade.is_none() && opacity < 1.0 {
+                    if let Ok(effect) = t.dev.CreateEffectGroup() {
+                        if t.host.SetEffect(&effect).is_ok() { self.fade = Some(effect); }
+                    }
+                }
+                if let Some(effect) = &self.fade { let _ = effect.SetOpacity2(opacity); }
                 let _ = t.dev.Commit();
             }
         }
