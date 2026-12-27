@@ -13,12 +13,23 @@ const PAD: f32 = 16.0;
 const TRAY_COLS: usize = 8;
 
 fn tray_cols(st: &State, count: usize) -> usize {
-    if st.cfg.bar.tray_auto { count.clamp(1, TRAY_COLS) } else { st.cfg.bar.tray_columns.clamp(1, 9) }
+    if st.cfg.bar.tray_auto { auto_cols(count) } else { st.cfg.bar.tray_columns.clamp(1, 9) }
+}
+
+fn auto_cols(count: usize) -> usize {
+    count.max(1).div_ceil(count.div_ceil(TRAY_COLS).max(1))
+}
+
+fn row_sizes(count: usize, cols: usize, balance: bool) -> impl Iterator<Item = usize> {
+    let rows = count.div_ceil(cols);
+    (0..rows).map(move |i| {
+        if balance { count / rows + usize::from(i < count % rows) } else { cols.min(count - i * cols) }
+    })
 }
 
 fn tray_width(count: usize, scale: f32) -> f32 {
     // Leave enough room for the empty-state message.
-    let cols = if count == 0 { 4 } else { count.min(TRAY_COLS) };
+    let cols = if count == 0 { 4 } else { auto_cols(count) };
     let cell = (W - 2.0 * PAD) / TRAY_COLS as f32;
     2.0 * PAD + cols as f32 * cell * scale
 }
@@ -28,12 +39,24 @@ fn tray_row(area: Rect, count: usize, cols: usize) -> Rect {
 }
 
 #[test]
+fn automatic_tray_balances_rows_only_in_auto_mode() {
+    let sizes = |n| row_sizes(n, auto_cols(n), true).collect::<Vec<_>>();
+    assert!(sizes(0).is_empty());
+    assert_eq!(sizes(8), [8]);
+    assert_eq!(sizes(9), [5, 4]);
+    assert_eq!(sizes(10), [5, 5]);
+    assert_eq!(sizes(19), [7, 6, 6]);
+    assert_eq!(tray_width(10, 1.0), tray_width(5, 1.0));
+    assert_eq!(row_sizes(10, 8, false).collect::<Vec<_>>(), [8, 2]);
+}
+
+#[test]
 fn tray_fits_visible_icons_and_centers_the_last_row() {
     for scale in [0.85, 1.0, 1.25] {
         for count in 1..=17 {
             let width = tray_width(count, scale);
             let area = rect(PAD, PAD, width - 2.0 * PAD, 42.0 * scale);
-            let cols = count.min(TRAY_COLS);
+            let cols = auto_cols(count);
             let last = (count - 1) % cols + 1;
             let row = tray_row(area, last, cols);
             assert!((row.cx() - width / 2.0).abs() < 0.01);
@@ -222,7 +245,10 @@ fn tray_icons(ui: &mut Ui, a: &mut Rect, standalone: bool) {
     let icons = tray(st);
     if !icons.is_empty() {
         let cols = if standalone { tray_cols(st, icons.len()) } else { TRAY_COLS };
-        for row in icons.chunks(cols) {
+        let mut remaining = icons.as_slice();
+        for n in row_sizes(icons.len(), cols, standalone && st.cfg.bar.tray_auto) {
+            let (row, rest) = remaining.split_at(n);
+            remaining = rest;
             let area = a.cut_top(42.0 * scale);
             let cells = if standalone {
                 tray_row(area, row.len(), cols).columns(row.len(), 0.0)
