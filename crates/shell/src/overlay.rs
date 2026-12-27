@@ -129,6 +129,7 @@ impl Side {
 
 #[derive(Default, Clone)]
 pub struct Shown {
+    pub settings_pos: Option<(f32, f32)>,
     pub panel: Option<Panel>,
     pub menu: Option<Panel>,
     pub tip: Option<Panel>,
@@ -438,6 +439,10 @@ impl Overlay {
         let rect_of = |p: &Panel| {
             let s = views::size(st, &sh, cx.ctx, &p.what);
             match &p.what {
+                What::Settings(_) => {
+                    let (x, y) = shown.settings_pos.unwrap_or(((cx.ctx.w - s.0) / 2.0, (cx.ctx.h - s.1) / 2.0));
+                    rect(x.clamp(8.0, (cx.ctx.w - s.0 - 8.0).max(8.0)), y.clamp(8.0, (cx.ctx.h - s.1 - 8.0).max(8.0)), s.0, s.1)
+                }
                 w if in_the_middle(w) => layout::middle(cx.ctx, s),
                 What::Start => {
                     start_rect(p)
@@ -453,8 +458,13 @@ impl Overlay {
             }
         };
         let edge_anchor = |p: &Option<Panel>| {
+            if p.as_ref().is_some_and(|p| matches!(p.what, What::Settings(_))) { return (0.5, 0.5); }
             if p.as_ref().is_some_and(|p| source(p).cy() >= cx.ctx.h / 2.0) { (0.5, 1.0) } else { (0.5, 0.0) }
         };
+        let power_origin = panel.as_ref().filter(|p| p.what == What::Start && power.is_some()).map(|p| {
+            let r = start_rect(p);
+            (r.right() - views::start::POWER_INSET, r.bottom() - views::start::POWER_INSET)
+        });
         let slots = [(&mut self.pop, floating(&panel, false), edge_anchor(&panel)), (&mut self.sheet, floating(&panel, true), (0.5, 0.5)), (&mut self.menu, menu, (0.0, 0.0)), (&mut self.tip, tip.clone(), edge_anchor(&tip))];
         for (slot, want, anchor) in slots {
             match (slot.as_mut(), want) {
@@ -483,7 +493,11 @@ impl Overlay {
                         _ => (source(&p).cx(), if anchor.1 == 1.0 { r.bottom() } else { r.y }),
                     };
                     let time = if p.what == What::Switcher { motion.popover().mul_f32(0.6) } else { motion.popover() };
-                    s.glass.pop_in((at.0 * self.scale, at.1 * self.scale), time)?;
+                    if let (What::Menu(Menu::Power), Some((x, y))) = (&p.what, power_origin) {
+                        s.glass.expand_from((x * self.scale, y * self.scale), time.mul_f32(1.6), 0.16)?;
+                    } else {
+                        s.glass.pop_in((at.0 * self.scale, at.1 * self.scale), time)?;
+                    }
                     *slot = Some(s);
                 }
                 (Some(_), None) => {

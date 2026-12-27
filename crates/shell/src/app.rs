@@ -1615,6 +1615,9 @@ impl App {
             let s = self.screen(monitor)?;
             s.island(island).or_else(|| s.island(Island::Status))
         });
+        if !matches!(self.panel(), Some(What::Settings(_))) || self.st.monitor != monitor {
+            self.shown.settings_pos = None;
+        }
         let fresh = self.panel() != Some(&what);
         let was = std::mem::take(&mut self.soft);
         self.shown.panel = Some(Panel { what: what.clone(), monitor, from: from.unwrap_or(rect(0.0, 0.0, 0.0, 0.0)) });

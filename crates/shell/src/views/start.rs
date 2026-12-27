@@ -6,6 +6,8 @@ use smooth_core::i18n::tr;
 use smooth_core::{rect, Rect};
 
 const PAD: f32 = 18.0;
+const FOOT: f32 = 40.0;
+pub const POWER_INSET: f32 = PAD + FOOT / 2.0;
 const COLS: usize = 6;
 const TILE: f32 = 92.0;
 pub const ROWS: usize = 7;
@@ -178,7 +180,7 @@ pub fn draw(ui: &mut Ui) {
         ui.out.body = Some((a, result_height(st, a.w)));
         return;
     }
-    let mut foot = a.cut_bottom(40.0);
+    let mut foot = a.cut_bottom(FOOT);
     a.cut_bottom(10.0);
     ui.out.body = Some((a, list_height(st, a.w)));
 
@@ -198,7 +200,7 @@ pub fn draw(ui: &mut Ui) {
         (g::LOCK, tr("Lock"), Act::Session(Session::Lock)),
         (g::SETTINGS, tr("Windows settings"), Act::Url("ms-settings:".into())),
     ] {
-        let b = foot.cut_right(40.0);
+        let b = foot.cut_right(FOOT);
         ui.icon_button(b.center(36.0, 36.0), gl, l, act).tip = Some(l.into());
     }
 }

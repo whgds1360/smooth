@@ -36,6 +36,7 @@ pub enum Grab {
     /// The slider and its box, and whether it is one of the thick ones.
     Slide(Slide, Rect, bool, f32),
     Text(Field, Slot),
+    Settings(f32, f32),
     /// An app being moved along the bar.
     App(String, isize),
     Island(Island),
@@ -189,6 +190,10 @@ impl App {
                 let x = x * self.screens[n].scale / *initial_scale;
                 let (s, r, thick) = (s.clone(), *r, *thick);
                 self.slide(&s, r, thick, x);
+            }
+            Grab::Settings(dx, dy) => {
+                self.shown.settings_pos = Some((x - dx, y - dy));
+                self.dirty |= topic::VIEW;
             }
             Grab::Text(f, slot) => {
                 let (f, slot) = (*f, *slot);
@@ -395,6 +400,13 @@ impl App {
         }
         let Some((slot, place)) = hit else { return };
         let Some((spot, r)) = place.and_then(|p| self.screens[n].spot(slot, p)).map(|(s, r)| (s.clone(), r)) else {
+            if button == Button::Left && slot == Slot::Pop {
+                if let Some(s) = self.screens[n].surface(slot).filter(|s| matches!(s.what, What::Settings(_)) && y < s.rect.y + 56.0) {
+                    self.grab = Grab::Settings(x - s.rect.x, y - s.rect.y);
+                    win::capture(Some(h));
+                    return;
+                }
+            }
             // On an empty part of the bar the right button still means the bar's menu.
             if self.is_island(n, slot) && button == Button::Right {
                 self.open_menu(What::Menu(Menu::Bar), self.screens[n].m.id, x, y);
@@ -618,7 +630,7 @@ impl App {
                 self.shown.cargo = None;
                 self.dirty |= topic::VIEW;
             }
-            Grab::Text(..) => {}
+            Grab::Text(..) | Grab::Settings(..) => {}
         }
     }
 
