@@ -337,6 +337,7 @@ The Windows taskbar comes back at once = Панель задач Windows сра�
 Accent = Акцентный цвет
 Automatic follows the wallpaper = В авторежиме цвет зависит от обоев
 Search apps, files and the web = Поиск приложений, файлов и в интернете
+Collapse search results = Свернуть результаты поиска
 Expand search results = Развернуть результаты поиска
 Account settings = Параметры учётной записи
 Pinned = Закреплено

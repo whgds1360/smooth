@@ -30,11 +30,12 @@ fn weeks(st: &State) -> usize {
     ((first.days() - start.days()) as usize + first.month_len() as usize).div_ceil(7)
 }
 fn agenda_height(st: &State) -> f32 {
+    let input = if st.cfg.home.stash { 48.0 } else { 0.0 };
     let n = st.agenda(st.day).len();
-    if n == 0 {
-        40.0
+    if n == 0 && st.cfg.home.stash {
+        input + 40.0
     } else {
-        n.min(4) as f32 * 40.0
+        input + n.min(4) as f32 * 40.0
     }
 }
 
@@ -51,7 +52,7 @@ pub fn size(st: &State, ctx: Ctx) -> (f32, f32) {
         y += 36.0 + 10.0 + LIST + 10.0;
     }
     if h.calendar {
-        y += 34.0 + 22.0 + weeks(st) as f32 * 40.0 + 8.0 + agenda_height(st) + 8.0 + 40.0 + PAD - 4.0;
+        y += 34.0 + 22.0 + weeks(st) as f32 * 40.0 + 8.0 + agenda_height(st) + PAD - 4.0;
     }
     (W, y.min(ctx.h - 24.0))
 }
@@ -106,7 +107,7 @@ pub fn draw(ui: &mut Ui) {
             .collect();
         ui.segments(a.cut_top(36.0), &items);
         a.cut_top(10.0);
-        let reserve = if h.calendar { 56.0 + weeks(st) as f32 * 32.0 + 56.0 + agenda_height(st) + 10.0 } else { 0.0 };
+        let reserve = if h.calendar { 56.0 + weeks(st) as f32 * 32.0 + 8.0 + agenda_height(st) + 10.0 } else { 0.0 };
         let mut list = a.cut_top((a.h - reserve).clamp(90.0, LIST));
         a.cut_top(10.0);
         if on == Tab::Todo {
@@ -342,7 +343,7 @@ fn calendar(ui: &mut Ui, mut a: Rect) {
     for (i, r) in names.into_iter().enumerate() {
         ui.center(weekday_short(first.add(i as i64).weekday()).trim_end_matches('.'), r, 11.5, 400, c.faint);
     }
-    let week_h = ((a.h - 56.0 - agenda_height(st)) / weeks(st) as f32).clamp(20.0, 40.0);
+    let week_h = ((a.h - 8.0 - agenda_height(st)) / weeks(st) as f32).clamp(20.0, 40.0);
     for week in 0..weeks(st) {
         for (i, r) in a.cut_top(week_h).inset(0.0, 1.0).columns(7, 4.0).into_iter().enumerate() {
             let d = first.add((week * 7 + i) as i64);
@@ -370,7 +371,7 @@ fn calendar(ui: &mut Ui, mut a: Rect) {
     }
     a.cut_top(8.0);
     let list = st.agenda(st.day);
-    if list.is_empty() {
+    if list.is_empty() && st.cfg.home.stash {
         ui.text(tr("Nothing planned"), a.cut_top(40.0).inset(4.0, 0.0), 13.0, 400, c.dim);
     }
     for (i, (start, end, title, place, own)) in list.iter().take(4).enumerate() {
@@ -395,6 +396,7 @@ fn calendar(ui: &mut Ui, mut a: Rect) {
         }
     }
     a.cut_top(8.0);
+    if !st.cfg.home.stash { return; }
     let hint = if st.day == today { tr("Add to today: lunch 13:00") } else { tr("Add to this day: lunch 13:00") };
     ui.field(a.cut_top(40.0), Field::Agenda, hint, Some(g::ADD), 13.0);
 }

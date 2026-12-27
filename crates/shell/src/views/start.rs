@@ -193,9 +193,10 @@ pub fn draw(ui: &mut Ui) {
     let area = ui.p.area();
     let mut a = area.inset(PAD, PAD);
     let mut top = a.cut_top(48.0);
-    if searching(st) && !st.search_expanded {
+    if searching(st) {
         let button = top.cut_right(44.0);
-        ui.icon_button(button.center(38.0, 38.0), g::DOWN, tr("Expand search results"), Act::ExpandSearch).tip = Some(tr("Expand search results").into());
+        let (icon, label) = if st.search_expanded { (g::UP, tr("Collapse search results")) } else { (g::DOWN, tr("Expand search results")) };
+        ui.icon_button(button.center(38.0, 38.0), icon, label, Act::ExpandSearch).tip = Some(label.into());
     }
     ui.field(top, Field::Search, tr("Search apps, files and the web"), Some(g::SEARCH), 15.0);
     if search_only(st) { return; }

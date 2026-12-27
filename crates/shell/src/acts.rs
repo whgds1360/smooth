@@ -34,7 +34,11 @@ impl App {
             self.close_menu();
         }
         match a {
-            Act::ExpandSearch => self.expand_search(),
+            Act::ExpandSearch => {
+                self.st.search_expanded = !self.st.search_expanded;
+                self.set_field(Some(Field::Search));
+                self.dirty |= topic::SEARCH;
+            }
             Act::None | Act::Slide(_) => {}
             Act::Open(What::Menu(m)) => {
                 // A menu of the bar has nothing to do with the panel that is open next to it.
