@@ -34,7 +34,7 @@ pub enum Grab {
         take: Option<u64>,
     },
     /// The slider and its box, and whether it is one of the thick ones.
-    Slide(Slide, Rect, bool),
+    Slide(Slide, Rect, bool, f32),
     Text(Field, Slot),
     /// An app being moved along the bar.
     App(String, isize),
@@ -138,15 +138,15 @@ impl App {
                         self.st.moving_pin = Some((id, self.pin_at(n, x, y)));
                         self.dirty |= topic::VIEW;
                     }
-                    (Slot::Sheet, _) if far > APP_DRAG => {
+                    (Slot::Pop, _) if far > APP_DRAG => {
                         let place = *place;
-                        if let Some(group) = self.screens[n].spot(Slot::Sheet, place).and_then(|(s, _)| s.status_group) {
-                            self.feel(n, Slot::Sheet, place, None);
+                        if let Some(group) = self.screens[n].spot(Slot::Pop, place).and_then(|(s, _)| s.status_group) {
+                            self.feel(n, Slot::Pop, place, None);
                             self.grab = Grab::Group;
                             self.st.moving_group = Some((group, self.group_at(n, x, y).unwrap_or(group)));
                             self.dirty |= topic::VIEW;
-                        } else if let Some(i) = self.screens[n].spot(Slot::Sheet, place).and_then(|(s, _)| s.island) {
-                            self.feel(n, Slot::Sheet, place, None);
+                        } else if let Some(i) = self.screens[n].spot(Slot::Pop, place).and_then(|(s, _)| s.island) {
+                            self.feel(n, Slot::Pop, place, None);
                             self.grab = Grab::Row(i);
                             self.st.moving_row = Some(i);
                             self.st.row_target = self.row_at(n, x, y);
@@ -185,7 +185,8 @@ impl App {
                     _ => {}
                 }
             }
-            Grab::Slide(s, r, thick) => {
+            Grab::Slide(s, r, thick, initial_scale) => {
+                let x = x * self.screens[n].scale / *initial_scale;
                 let (s, r, thick) = (s.clone(), *r, *thick);
                 self.slide(&s, r, thick, x);
             }
@@ -415,8 +416,9 @@ impl App {
         self.grab = match (&spot.act, button) {
             (Act::Slide(s), Button::Left) => {
                 let thick = spot.r.h > 26.0;
+                let initial_scale = self.screens[n].scale;
                 self.slide(s, r, thick, x);
-                Grab::Slide(s.clone(), r, thick)
+                Grab::Slide(s.clone(), r, thick, initial_scale)
             }
             (Act::Field(f), Button::Left) => {
                 self.set_field(Some(*f));
@@ -475,12 +477,12 @@ impl App {
 
     fn group_at(&self, n: usize, x: f32, y: f32) -> Option<StatusGroup> {
         let screen = &self.screens[n];
-        let (Slot::Sheet, Some(place)) = screen.hit(&self.st, x, y)? else { return None };
-        screen.spot(Slot::Sheet, place)?.0.status_group
+        let (Slot::Pop, Some(place)) = screen.hit(&self.st, x, y)? else { return None };
+        screen.spot(Slot::Pop, place)?.0.status_group
     }
 
     fn row_at(&self, n: usize, x: f32, y: f32) -> Option<RowTarget> {
-        let s = self.screens[n].surface(Slot::Sheet)?;
+        let s = self.screens[n].surface(Slot::Pop)?;
         if s.what != What::Settings(Page::Advanced) { return None; }
         s.page.row_target(x - s.rect.x, y - s.rect.y)
     }
@@ -654,23 +656,12 @@ impl App {
                     self.dirty |= topic::MEDIA;
                 }
             }
-            Slide::Scale => {
-                self.st.scale_preview = Some(smooth_core::config::Size::from_position(v));
-                self.dirty |= topic::VIEW;
-            }
+            Slide::Scale => self.set(|c| c.general.size = smooth_core::config::Size::from_position(v)),
             Slide::TrayScale => self.set(|c| c.bar.tray_size = smooth_core::config::Size::from_position(v)),
             Slide::Tint => self.set(|c| c.look.tint = 0.3 + 0.65 * v),
         }
     }
     fn slide_end(&mut self, s: &Slide) {
-        // Recreating the input window during a drag would lose pointer capture.
-        if matches!(s, Slide::Scale) {
-            if let Some(size) = self.st.scale_preview.take() {
-                if size.percent() != self.st.cfg.general.size.percent() {
-                    self.set(|c| c.general.size = size);
-                }
-            }
-        }
         // A song is moved once, when the finger lifts.
         if let (Slide::Seek, Some(t)) = (s, &self.st.track) {
             let _ = self.to.media.send(smooth_platform::media::Cmd::Seek(t.position));
@@ -723,7 +714,19 @@ impl App {
     fn wheel(&mut self, h: isize, delta: i32, x: i32, y: i32) {
         let Some(n) = self.index(h) else { return };
         let (x, y) = self.screens[n].point(x, y);
-        let Some((slot, _)) = self.screens[n].hit(&self.st, x, y) else { return };
+        let Some((slot, place)) = self.screens[n].hit(&self.st, x, y) else { return };
+        if let Some((Act::Slide(s), value)) = place.and_then(|p| self.screens[n].spot(slot, p)).map(|(s, _)| (s.act.clone(), s.value)) {
+            let accumulated = delta + self.slider_wheel.take().filter(|(old, _)| *old == s).map_or(0, |(_, d)| d);
+            self.slider_wheel = Some((s.clone(), accumulated % 120));
+            let steps = accumulated / 120;
+            if steps != 0 {
+                let range = match s { Slide::Scale | Slide::TrayScale => 42.0, Slide::Tint => 65.0, _ => 100.0 };
+                self.slide_to(&s, (value + steps as f32 / range).clamp(0.0, 1.0));
+                self.slide_end(&s);
+            }
+            return;
+        }
+        self.slider_wheel = None;
         let bar = matches!(self.screens[n].surface(slot).map(|s| &s.what), Some(What::Island(Island::Status)));
         if bar {
             // Fine wheels send many small steps.
@@ -812,7 +815,7 @@ impl App {
             }
             VK_V if ctrl => {
                 if let Some(clipboard::Clip::Text(s)) = clipboard::read(host) {
-                    if matches!(f, Field::GridColumns | Field::GridRows) {
+                    if matches!(f, Field::GridColumns | Field::GridRows | Field::TrayColumns | Field::TrayRows) {
                         if matches!(s.trim().as_bytes(), [b'1'..=b'9']) {
                             *t = TextBox::new(s.trim());
                         }
@@ -838,7 +841,7 @@ impl App {
         }
         let Some(f) = self.st.field else { return };
         self.show_focus(None);
-        if matches!(f, Field::GridColumns | Field::GridRows) {
+        if matches!(f, Field::GridColumns | Field::GridRows | Field::TrayColumns | Field::TrayRows) {
             if !matches!(c, '1'..='9') { return; }
             self.st.drafts.insert(f, TextBox::new(&c.to_string()));
         } else {
@@ -850,9 +853,14 @@ impl App {
     /// The text of a field is different now.
     pub fn edited(&mut self, f: Field) {
         match f {
-            Field::GridColumns | Field::GridRows => {
+            Field::GridColumns | Field::GridRows | Field::TrayColumns | Field::TrayRows => {
                 if let Ok(value @ 1..=9) = self.st.draft(f).parse::<usize>() {
                     self.set(|c| {
+                        if matches!(f, Field::TrayColumns | Field::TrayRows) {
+                            c.bar.tray_auto = false;
+                            if f == Field::TrayColumns { c.bar.tray_columns = value; } else { c.bar.tray_rows = value; }
+                            return;
+                        }
                         c.bar.start_grid = smooth_core::config::StartGrid::Manual;
                         if f == Field::GridColumns { c.bar.grid_columns = value; } else { c.bar.grid_rows = value; }
                     });

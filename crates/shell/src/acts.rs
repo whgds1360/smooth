@@ -589,7 +589,7 @@ impl App {
                     self.say(tr("There is no such file"), &from);
                 }
             }
-            Field::GridColumns | Field::GridRows | Field::Name | Field::Font | Field::Github => self.set_field(None),
+            Field::GridColumns | Field::GridRows | Field::TrayColumns | Field::TrayRows | Field::Name | Field::Font | Field::Github => self.set_field(None),
         }
     }
     /// Fields that hold a setting take effect when they are left.
@@ -597,13 +597,24 @@ impl App {
         let Some(f) = self.st.field else { return };
         let t = self.st.draft(f).trim().to_string();
         match f {
-            Field::GridColumns | Field::GridRows => {
-                let columns = f == Field::GridColumns;
+            Field::GridColumns | Field::GridRows | Field::TrayColumns | Field::TrayRows => {
+                let columns = matches!(f, Field::GridColumns | Field::TrayColumns);
+                let tray = matches!(f, Field::TrayColumns | Field::TrayRows);
                 let bar = &self.st.cfg.bar;
-                let old = if columns { bar.grid_columns } else { bar.grid_rows };
+                let old = match f {
+                    Field::TrayColumns => bar.tray_columns,
+                    Field::TrayRows => bar.tray_rows,
+                    Field::GridColumns => bar.grid_columns,
+                    _ => bar.grid_rows,
+                };
                 let value = t.parse::<usize>().ok().filter(|v| (1..=9).contains(v)).unwrap_or(old);
                 self.st.drafts.insert(f, TextBox::new(&value.to_string()));
-                self.set(|c| if columns { c.bar.grid_columns = value } else { c.bar.grid_rows = value });
+                self.set(|c| match (tray, columns) {
+                    (true, true) => c.bar.tray_columns = value,
+                    (true, false) => c.bar.tray_rows = value,
+                    (false, true) => c.bar.grid_columns = value,
+                    (false, false) => c.bar.grid_rows = value,
+                });
             }
             Field::Name => self.set(|c| c.general.name = t),
             Field::Font => self.set(|c| c.look.font = t),

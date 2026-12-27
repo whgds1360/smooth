@@ -47,6 +47,7 @@ pub struct Cargo {
 /// Resolve the live island even when a subpage was opened from another popup.
 pub fn anchor_island(w: &What) -> Option<Island> {
     match w {
+        What::Settings(_) => Some(Island::Settings),
         What::Quick(Quick::Tray) => Some(Island::Tray),
         What::Home | What::Weather | What::Quick(_) | What::Code | What::Clips | What::Shot | What::Update => Some(Island::Status),
         What::Start | What::Windows(_) => Some(Island::Apps),
@@ -55,7 +56,7 @@ pub fn anchor_island(w: &What) -> Option<Island> {
     }
 }
 pub fn in_the_middle(w: &What) -> bool {
-    matches!(w, What::Settings(_) | What::Welcome(_) | What::Switcher)
+    matches!(w, What::Welcome(_) | What::Switcher)
 }
 
 /// How much of the bar a screen shows.
@@ -410,27 +411,40 @@ impl Overlay {
             }
             r
         };
+        let power = menu.as_ref().filter(|m| matches!(m.what, What::Menu(Menu::Power)))
+            .map(|m| views::size(st, &sh, cx.ctx, &m.what));
+        let start_rect = |p: &Panel| {
+            let mut anchor = source(p);
+            let mut s = views::start::fit(st, &sh, cx.ctx, anchor.w);
+            if let Some((w, h)) = power {
+                s.0 = s.0.max(w + 24.0);
+                s.1 = s.1.max(h + 24.0);
+            }
+            let bar = &st.cfg.bar;
+            anchor.x = if bar.center_start {
+                let inset = 5.0 + views::bar::SLOT / 2.0;
+                let center = match bar.start_align {
+                    smooth_core::config::StartAlign::Left => anchor.x + inset,
+                    smooth_core::config::StartAlign::Center => anchor.cx(),
+                    smooth_core::config::StartAlign::Right => anchor.right() - inset,
+                };
+                center - s.0 / 2.0
+            } else {
+                bar.start_align.menu_x(anchor.x, anchor.w, s.0)
+            };
+            anchor.w = s.0;
+            layout::popover(st, cx.ctx, anchor, s)
+        };
         let rect_of = |p: &Panel| {
             let s = views::size(st, &sh, cx.ctx, &p.what);
             match &p.what {
                 w if in_the_middle(w) => layout::middle(cx.ctx, s),
                 What::Start => {
-                    let mut anchor = source(p);
-                    let s = views::start::fit(st, &sh, cx.ctx, anchor.w);
-                    let bar = &st.cfg.bar;
-                    anchor.x = if bar.center_start {
-                        let inset = 5.0 + views::bar::SLOT / 2.0;
-                        let center = match bar.start_align {
-                            smooth_core::config::StartAlign::Left => anchor.x + inset,
-                            smooth_core::config::StartAlign::Center => anchor.cx(),
-                            smooth_core::config::StartAlign::Right => anchor.right() - inset,
-                        };
-                        center - s.0 / 2.0
-                    } else {
-                        bar.start_align.menu_x(anchor.x, anchor.w, s.0)
-                    };
-                    anchor.w = s.0;
-                    layout::popover(st, cx.ctx, anchor, s)
+                    start_rect(p)
+                }
+                What::Menu(Menu::Power) if panel.as_ref().is_some_and(|p| p.what == What::Start) => {
+                    let parent = start_rect(panel.as_ref().unwrap());
+                    rect(parent.right() - s.0 - 12.0, parent.bottom() - s.1 - 12.0, s.0, s.1)
                 }
                 What::Menu(_) => layout::at(st, cx.ctx, p.from.x, p.from.y, s),
                 // Magnified apps reach above the bar.

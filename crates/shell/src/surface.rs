@@ -858,6 +858,9 @@ impl Surface {
         }
         let mut next = Page::new(cx, &self.glass)?;
         next.paint(cx, &self.glass, &self.what, self.rect, false)?;
+        if let (Some(old), Some(new)) = (&self.page.body, &mut next.body) {
+            new.go(cx, &self.what, old.scroll, None)?;
+        }
         std::mem::replace(&mut self.page, next).remove(&self.glass);
         Ok(())
     }

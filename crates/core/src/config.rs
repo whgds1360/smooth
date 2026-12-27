@@ -240,6 +240,9 @@ pub struct Bar {
     pub rounded_tiles: bool,
     pub order: Vec<Island>,
     pub tray_size: Size,
+    pub tray_auto: bool,
+    pub tray_columns: usize,
+    pub tray_rows: usize,
     pub hidden_tiles: Vec<QuickTile>,
     pub show_date: bool,
     pub show_cover: bool,
@@ -436,6 +439,9 @@ impl Default for Bar {
             pinned_tiles: false,
             rounded_tiles: true,
             tray_size: Size::Normal,
+            tray_auto: true,
+            tray_columns: 4,
+            tray_rows: 2,
             hidden_tiles: vec![],
             show_date: true,
             show_cover: true,
@@ -539,6 +545,8 @@ impl Config {
             self.bar.grid_columns = cols;
             self.bar.start_grid = StartGrid::Manual;
         }
+        self.bar.tray_columns = self.bar.tray_columns.clamp(1, 9);
+        self.bar.tray_rows = self.bar.tray_rows.clamp(1, 9);
         self.bar.grid_columns = self.bar.grid_columns.clamp(1, 9);
         self.bar.grid_rows = self.bar.grid_rows.clamp(1, 9);
         let mut groups = Vec::new();

@@ -180,6 +180,7 @@ pub struct App {
     pub switch_cursor: Option<(i32, i32)>,
     /// Parts of a wheel step not used yet.
     pub turned: i32,
+    pub slider_wheel: Option<(Slide, i32)>,
     pub grab: crate::input::Grab,
     pub focus_tray: bool,
     pub focus: Option<(isize, Slot, Place)>,
@@ -288,6 +289,7 @@ impl App {
             last: (0, 0),
             switch_cursor: None,
             turned: 0,
+            slider_wheel: None,
             grab: crate::input::Grab::None,
             focus_tray: false,
             focus: None,
@@ -1699,6 +1701,8 @@ impl App {
                 }
                 self.st.drafts.insert(Field::GridColumns, TextBox::new(&c.bar.grid_columns.to_string()));
                 self.st.drafts.insert(Field::GridRows, TextBox::new(&c.bar.grid_rows.to_string()));
+                self.st.drafts.insert(Field::TrayColumns, TextBox::new(&c.bar.tray_columns.to_string()));
+                self.st.drafts.insert(Field::TrayRows, TextBox::new(&c.bar.tray_rows.to_string()));
                 self.st.autostart = crate::install::autostart();
                 self.st.claude_ready = crate::install::claude_ready();
             }
@@ -2063,7 +2067,16 @@ impl App {
             }
             self.after(Tick::Restyle, 25);
         }
-        if was.general.size != now.general.size || was.bar.edge != now.bar.edge || was.bar.edges != now.bar.edges || was.bar.all_screens != now.bar.all_screens {
+        if was.general.size != now.general.size {
+            for screen in &mut self.screens {
+                screen.scale = screen.m.scale * now.general.size.factor();
+                screen.ctx.w = screen.m.w as f32 / screen.scale;
+                screen.ctx.h = screen.m.h as f32 / screen.scale;
+            }
+            self.restyle();
+            self.reserve();
+        }
+        if was.bar.edge != now.bar.edge || was.bar.edges != now.bar.edges || was.bar.all_screens != now.bar.all_screens {
             let open = self.shown.panel.clone();
             self.start_over();
             // Stay in the settings while trying things out.

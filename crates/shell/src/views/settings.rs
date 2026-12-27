@@ -148,6 +148,19 @@ impl List<'_, '_, '_> {
             self.ui.toggle(r, ROW_PAD, ROW_RADIUS, on, title, act);
         }
     }
+    fn grid(&mut self, auto: bool, tray: bool) {
+        if let Some(mut q) = self.row(tr("Tile grid"), "", 240.0) {
+            let mut fields = q.cut_right(146.0).center(146.0, 34.0);
+            q.cut_right(10.0);
+            let button = q.cut_right(84.0).center(84.0, 34.0);
+            let action = Act::Set(Rc::new(move |c| if tray { c.bar.tray_auto = true } else { c.bar.start_grid = StartGrid::Auto }));
+            self.ui.button(button, None, tr("Automatic"), if auto { Kind::Primary } else { Kind::Normal }, action).role = Role::Radio(auto);
+            let left = fields.cut_left(58.0);
+            self.ui.center("×", fields.cut_left(30.0), 15.0, 400, self.ui.c.dim);
+            self.ui.field(left, if tray { Field::TrayColumns } else { Field::GridColumns }, tr("Columns"), None, 13.0);
+            self.ui.field(fields, if tray { Field::TrayRows } else { Field::GridRows }, tr("Rows"), None, 13.0);
+        }
+    }
     fn scale(&mut self, label: &str, size: Size, slide: Slide) {
         if let Some(q) = self.row(label, "", 290.0) {
             self.ui.slider(rect(q.right() - 290.0, q.cy() - 15.0, 290.0, 30.0), size.position(), None, label, slide);
@@ -301,7 +314,7 @@ fn rows(l: &mut List, p: Page) {
             l.section(tr("Basics"));
             l.pick(tr("Language"), "", picks!(cfg.general.language, general.language; tr("Automatic") => Lang::Auto, "English" => Lang::En, "Polski" => Lang::Pl, "Русский" => Lang::Ru));
             l.field(tr("What to call you"), "", Field::Name, st.user.split(' ').next().unwrap_or(""));
-            l.scale(tr("Size"), st.scale_preview.unwrap_or(cfg.general.size), Slide::Scale);
+            l.scale(tr("Size"), cfg.general.size, Slide::Scale);
             l.toggle(tr("Show percentages on sliders"), "", cfg.general.slider_percent, |c| c.general.slider_percent ^= true);
             l.section("Windows");
             l.switch(tr("Start with Windows"), "", st.autostart, Act::Autostart(!st.autostart));
@@ -397,6 +410,7 @@ fn rows(l: &mut List, p: Page) {
             match i {
                 Island::Tray => {
                     l.scale(tr("Tray size"), cfg.bar.tray_size, Slide::TrayScale);
+                    l.grid(cfg.bar.tray_auto, true);
                     l.toggle(tr("Mini Recycle Bin in the tray"), tr("Right-click to open, double-click to empty"), cfg.general.mini_bin, |c| c.general.mini_bin ^= true);
                 }
                 Island::Apps => {
@@ -427,17 +441,7 @@ fn rows(l: &mut List, p: Page) {
             );
             l.toggle(tr("Center Start on the Windows icon"), "", cfg.bar.center_start, |c| c.bar.center_start ^= true);
             let auto = cfg.bar.start_grid == StartGrid::Auto;
-            if let Some(mut q) = l.row(tr("Tile grid"), "", 240.0) {
-                let mut fields = q.cut_right(146.0).center(146.0, 34.0);
-                q.cut_right(10.0);
-                let button = q.cut_right(84.0).center(84.0, 34.0);
-                let action = Act::Set(Rc::new(|c| c.bar.start_grid = StartGrid::Auto));
-                l.ui.button(button, None, tr("Automatic"), if auto { Kind::Primary } else { Kind::Normal }, action).role = Role::Radio(auto);
-                let left = fields.cut_left(58.0);
-                l.ui.center("×", fields.cut_left(30.0), 15.0, 400, l.ui.c.dim);
-                l.ui.field(left, Field::GridColumns, tr("Columns"), None, 13.0);
-                l.ui.field(fields, Field::GridRows, tr("Rows"), None, 13.0);
-            }
+            l.grid(auto, false);
             let label = tr("App tile background");
             if !cfg.bar.pinned_tiles {
                 l.toggle(label, "", false, |c| c.bar.pinned_tiles = true);

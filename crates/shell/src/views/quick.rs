@@ -12,6 +12,10 @@ const W: f32 = 384.0;
 const PAD: f32 = 16.0;
 const TRAY_COLS: usize = 8;
 
+fn tray_cols(st: &State, count: usize) -> usize {
+    if st.cfg.bar.tray_auto { count.clamp(1, TRAY_COLS) } else { st.cfg.bar.tray_columns.clamp(1, 9) }
+}
+
 fn tray_width(count: usize, scale: f32) -> f32 {
     // Leave enough room for the empty-state message.
     let cols = if count == 0 { 4 } else { count.min(TRAY_COLS) };
@@ -59,6 +63,21 @@ fn recycle_bin_can_be_the_only_tray_item() {
 }
 
 #[test]
+fn manual_tray_grid_keeps_its_size_until_auto_is_restored() {
+    let look = smooth_platform::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, language: smooth_core::config::Lang::En };
+    let mut st = State::new(Default::default(), look);
+    let ctx = Ctx { apps: 0, monitor: 1, w: 1920.0, h: 1080.0 };
+    st.cfg.general.mini_bin = true;
+    st.cfg.bar.tray_auto = false;
+    st.cfg.bar.tray_columns = 3;
+    st.cfg.bar.tray_rows = 2;
+    assert_eq!(size(&st, ctx, Quick::Tray), (164.0, 116.0));
+    assert_eq!(7usize.div_ceil(tray_cols(&st, 7)), 3);
+    st.cfg.bar.tray_auto = true;
+    assert_eq!(size(&st, ctx, Quick::Tray), (76.0, 74.0));
+}
+
+#[test]
 fn brightness_never_controls_a_different_screen() {
     let look = smooth_platform::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, language: smooth_core::config::Lang::En };
     let mut st = State::new(Default::default(), look);
@@ -96,8 +115,10 @@ pub fn size(st: &State, ctx: Ctx, q: Quick) -> (f32, f32) {
     let h = match q {
         Quick::Tray => {
             let count = tray(st).len();
-            let rows = count.div_ceil(TRAY_COLS).max(1);
-            return (tray_width(count, scale), (PAD * 2.0 + rows as f32 * 42.0 * scale).min(ctx.h - 100.0));
+            let cols = tray_cols(st, count);
+            let rows = if st.cfg.bar.tray_auto { count.div_ceil(cols).max(1) } else { st.cfg.bar.tray_rows };
+            let width = if st.cfg.bar.tray_auto { tray_width(count, scale) } else { 2.0 * PAD + cols as f32 * 44.0 * scale };
+            return (width, (PAD * 2.0 + rows as f32 * 42.0 * scale).min(ctx.h - 100.0));
         }
         Quick::Main => {
             let sliders = 1.0 + brightness(st, ctx).is_some() as u8 as f32;
@@ -117,7 +138,8 @@ pub fn draw(ui: &mut Ui, q: Quick) {
     let a = ui.p.area().inset(PAD, PAD);
     match q {
         Quick::Tray => {
-            let rows = tray(ui.st).len().div_ceil(TRAY_COLS);
+            let count = tray(ui.st).len();
+            let rows = count.div_ceil(tray_cols(ui.st, count));
             if rows == 0 {
                 ui.center(tr("Nothing here yet"), a, 13.0, 400, ui.c.dim);
             } else {
@@ -199,10 +221,11 @@ fn tray_icons(ui: &mut Ui, a: &mut Rect, standalone: bool) {
     let scale = st.cfg.bar.tray_size.factor();
     let icons = tray(st);
     if !icons.is_empty() {
-        for row in icons.chunks(TRAY_COLS) {
+        let cols = if standalone { tray_cols(st, icons.len()) } else { TRAY_COLS };
+        for row in icons.chunks(cols) {
             let area = a.cut_top(42.0 * scale);
             let cells = if standalone {
-                tray_row(area, row.len(), icons.len().min(TRAY_COLS)).columns(row.len(), 0.0)
+                tray_row(area, row.len(), cols).columns(row.len(), 0.0)
             } else {
                 area.columns(TRAY_COLS, 0.0)
             };

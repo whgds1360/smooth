@@ -43,6 +43,8 @@ pub fn run(args: &[String]) -> Result<()> {
         st.cfg.general.slider_percent = !has("no-percent");
         st.drafts.insert(Field::GridColumns, TextBox::new(&st.cfg.bar.grid_columns.to_string()));
         st.drafts.insert(Field::GridRows, TextBox::new(&st.cfg.bar.grid_rows.to_string()));
+        st.drafts.insert(Field::TrayColumns, TextBox::new(&st.cfg.bar.tray_columns.to_string()));
+        st.drafts.insert(Field::TrayRows, TextBox::new(&st.cfg.bar.tray_rows.to_string()));
         st.cfg.search.show_pinned = !has("no-pins");
         if has("search-only") {
             st.cfg.search.show_pinned = false;
