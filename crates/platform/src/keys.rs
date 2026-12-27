@@ -9,6 +9,36 @@ use windows::Win32::System::Threading::*;
 use windows::Win32::UI::Input::KeyboardAndMouse::*;
 use windows::Win32::UI::WindowsAndMessaging::*;
 
+/// Use the foreground thread. Smooth's own layout can differ from the
+/// one the user is typing with, especially with per-app input enabled.
+pub fn foreground_language() -> Option<u16> {
+    unsafe {
+        let window = GetForegroundWindow();
+        if window.is_invalid() { return None; }
+        let thread = GetWindowThreadProcessId(window, None);
+        if thread == 0 { return None; }
+        let lang = GetKeyboardLayout(thread).0 as usize as u16;
+        (lang != 0).then_some(lang)
+    }
+}
+
+pub fn language_code(lang: u16) -> Option<String> {
+    use windows::Win32::Globalization::{GetLocaleInfoW, LOCALE_NOUSEROVERRIDE, LOCALE_SISO639LANGNAME};
+    let mut buf = [0u16; 8];
+    let len = unsafe { GetLocaleInfoW(lang as u32, LOCALE_SISO639LANGNAME | LOCALE_NOUSEROVERRIDE, Some(&mut buf)) };
+    // Windows includes the terminator. Some languages have a three-letter code.
+    if !(3..=4).contains(&len) { return None; }
+    let code = String::from_utf16(&buf[..len as usize - 1]).ok()?;
+    code.bytes().all(|b| b.is_ascii_alphabetic()).then(|| code.to_ascii_uppercase())
+}
+
+#[test]
+fn keyboard_labels_follow_the_input_language() {
+    for (id, label) in [(0x0419, "RU"), (0x0409, "EN"), (0x0809, "EN"), (0x0407, "DE"), (0x0415, "PL")] {
+        assert_eq!(language_code(id).as_deref(), Some(label));
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Key {
     /// The Windows key on its own.

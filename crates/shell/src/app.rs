@@ -49,6 +49,7 @@ pub enum Tick {
     Cover,
     WorkArea,
     SignInIcon,
+    Keyboard,
     GlassPosition,
     Folders,
     Tip,
@@ -326,6 +327,7 @@ impl App {
             quit: false,
         };
         a.tidy();
+        a.tick(Tick::Keyboard);
         a.look();
         a.windows();
         a.build()?;
@@ -592,6 +594,19 @@ impl App {
                 if on {
                     self.after(Tick::Folders, 350);
                 }
+            }
+            Tick::Keyboard => {
+                if let Some(lang) = keys::foreground_language() {
+                    if self.st.keyboard.0 != lang {
+                        let label = keys::language_code(lang).unwrap_or_default();
+                        if self.st.keyboard.1 != label {
+                            self.dirty |= topic::CLOCK;
+                        }
+                        self.st.keyboard = (lang, label);
+                    }
+                }
+                // A layout switch inside the same window sends no foreground event.
+                self.after(Tick::Keyboard, if self.visible && !self.game { 200 } else { 1000 });
             }
             Tick::SignInIcon => {
                 if self.run.startup && !win::sign_in_icon(self.host, true) {
@@ -959,6 +974,7 @@ impl App {
             Msg::Tray(e) => self.tray(e),
             Msg::Windows(wins::Change::List) => self.after(Tick::Windows, 40),
             Msg::Windows(wins::Change::Foreground) => {
+                self.after(Tick::Keyboard, 0);
                 self.check_taskbar(80);
                 self.after(Tick::Windows, 80);
                 if self.st.cfg.look.minimal_explorer {

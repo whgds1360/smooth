@@ -39,6 +39,7 @@ pub fn run(args: &[String]) -> Result<()> {
         let gfx = Gfx::new()?;
         let scale: f32 = val("scale").and_then(|s| s.parse().ok()).unwrap_or(1.0);
         let mut st = demo(!has("light"), val("wall"), val("accent").and_then(Color::parse));
+        st.keyboard = if has("ru") { (0x0419, "RU".into()) } else { (0x0409, "EN".into()) };
         st.cfg.bar.show_date = !has("no-date");
         st.cfg.general.slider_percent = !has("no-percent");
         st.drafts.insert(Field::GridColumns, TextBox::new(&st.cfg.bar.grid_columns.to_string()));
