@@ -11,23 +11,33 @@ use windows::Win32::System::Threading::*;
 /// What a program that has panicked ends with.
 pub const PANIC: u32 = 101;
 
-fn spawn(how: &str, pid: u32) {
+fn startup_flag(startup: bool) -> Option<&'static str> {
+    startup.then_some("--startup")
+}
+
+#[test]
+fn only_sign_in_recovery_restores_the_tray_icon() {
+    assert_eq!(startup_flag(true), Some("--startup"));
+    assert_eq!(startup_flag(false), None);
+}
+
+fn spawn(how: &str, pid: u32, startup: bool) {
     if let Ok(exe) = std::env::current_exe() {
         // Its own process group, so closing a console does not take it along.
-        let _ = Command::new(exe).args([how, &pid.to_string()]).creation_flags(CREATE_NEW_PROCESS_GROUP.0 | DETACHED_PROCESS.0).spawn();
+        let _ = Command::new(exe).args([how, &pid.to_string()]).args(startup_flag(startup)).creation_flags(CREATE_NEW_PROCESS_GROUP.0 | DETACHED_PROCESS.0).spawn();
     }
 }
-pub fn start() {
-    spawn("--guard", std::process::id());
+pub fn start(startup: bool) {
+    spawn("--guard", std::process::id(), startup);
 }
 /// The guard is started by a process that ends at once. That way it belongs to nobody, and
 /// "End process tree" in Task Manager does not reach it.
-pub fn detach(pid: u32) {
-    spawn("--watch", pid);
+pub fn detach(pid: u32, startup: bool) {
+    spawn("--watch", pid, startup);
 }
 
 /// The guard itself.
-pub fn watch(pid: u32) {
+pub fn watch(pid: u32, startup: bool) {
     let restore = || {
         taskbar::restore();
         smooth_platform::wins::CompactFolders::recover(pid);
@@ -60,7 +70,7 @@ pub fn watch(pid: u32) {
     let (code, lived) = code;
     if (code == PANIC || code >= 0xC000_0000) && lived > 60 {
         if let Ok(exe) = std::env::current_exe() {
-            let _ = Command::new(exe).spawn();
+            let _ = Command::new(exe).args(startup_flag(startup)).spawn();
         }
         return;
     }

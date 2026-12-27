@@ -151,6 +151,20 @@ pub struct Run {
     pub screens: u32,
 }
 
+impl Run {
+    pub fn restart_flag(self) -> Option<&'static str> {
+        if self.trial { Some("--try") } else if self.startup { Some("--startup") } else { None }
+    }
+}
+
+#[test]
+fn updates_keep_the_launch_mode() {
+    let plain = Run::default();
+    assert_eq!(plain.restart_flag(), None);
+    assert_eq!(Run { startup: true, ..plain }.restart_flag(), Some("--startup"));
+    assert_eq!(Run { trial: true, ..plain }.restart_flag(), Some("--try"));
+}
+
 pub struct App {
     pub gfx: Rc<Gfx>,
     pub st: State,
@@ -2212,7 +2226,7 @@ pub fn start(run: Run) -> Result<()> {
     let host = win::host()?;
     if !run.trial {
         smooth_platform::taskbar::give_back(crate::PATIENCE);
-        crate::guard::start();
+        crate::guard::start(run.startup);
     }
     App::new(run, host)?.main_loop();
     Ok(())

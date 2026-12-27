@@ -64,8 +64,8 @@ fn main() {
                 std::process::exit(1);
             }
         }
-        "--guard" => guard::detach(arg(1).parse().unwrap_or(0)),
-        "--watch" => guard::watch(arg(1).parse().unwrap_or(0)),
+        "--guard" => guard::detach(arg(1).parse().unwrap_or(0), arg(2) == "--startup"),
+        "--watch" => guard::watch(arg(1).parse().unwrap_or(0), arg(2) == "--startup"),
         taskbar::PLACE => taskbar::place(&args[1..]),
         "--handover" => update::hand_over(arg(1).parse().unwrap_or(0), arg(2), &args[3.min(args.len())..]),
         "--restore" => taskbar::restore(),
@@ -93,7 +93,7 @@ fn run(trial: bool, startup: bool) {
         if startup {
             // The guard briefly holds this slot during recovery. Never send
             // Show to a running instance just because Windows signed in.
-            if since.elapsed() >= Duration::from_secs(3) { return; }
+            if win::there() || since.elapsed() >= Duration::from_secs(3) { return; }
             std::thread::sleep(Duration::from_millis(100));
             continue;
         }
