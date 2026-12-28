@@ -152,6 +152,12 @@ pub struct Scene {
     pub news: bool,
 }
 impl Side {
+    pub fn covered_rows(bar: &smooth_core::config::Bar, scene: Scene, active: Option<Edge>, languages: bool, blocked: impl Fn(Edge) -> bool) -> Self {
+        Self::covered(bar, scene, |e| {
+            active != Some(e) && !(languages && bar.edge_of(Island::Status) == e) && blocked(e)
+        })
+    }
+
     pub fn covered(bar: &smooth_core::config::Bar, scene: Scene, blocked: impl Fn(Edge) -> bool) -> Self {
         let hidden = |e| bar.occupied(e) && blocked(e);
         let edge = match (hidden(Edge::Top), hidden(Edge::Bottom)) {
@@ -1176,6 +1182,21 @@ mod tests {
             }
             let _ = DeleteObject(region.into());
             DestroyWindow(h).unwrap();
+        }
+    }
+
+    #[test]
+    fn layout_temporarily_reveals_status_while_start_stays_open() {
+        let mut bar = smooth_core::config::Bar::default();
+        for (status, apps) in [(Edge::Top, Edge::Bottom), (Edge::Bottom, Edge::Top)] {
+            bar.edges.insert(Island::Status, status);
+            bar.edges.insert(Island::Apps, apps);
+            let rows = |languages, hover| Side::covered_rows(&bar, Scene::default(), Some(apps), languages, |edge| !(hover && edge == status));
+            for (languages, hover, visible) in [(false,false,false), (true,false,true), (true,true,true), (false,true,true), (false,false,false)] {
+                let side = rows(languages, hover);
+                assert!(side.shows(Island::Apps));
+                assert_eq!(side.shows(Island::Status), visible);
+            }
         }
     }
 

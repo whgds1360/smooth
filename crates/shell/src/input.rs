@@ -90,7 +90,7 @@ impl App {
         // What is full screen has the edge to itself: a video has buttons there, and in a game the
         // pointer goes anywhere without being seen.
         let edge = self.pointer_edge(&self.screens[n]);
-        if !self.screens[n].side.hidden_at(edge) || self.waiting(Tick::Reveal) || self.covered.contains(&self.screens[n].m.id) {
+        if !self.screens[n].side.hidden_at(edge) || self.waiting(Tick::Reveal) || (self.covered.contains(&self.screens[n].m.id) && !self.start_edges(self.screens[n].m.id)) {
             return;
         }
         let x = self.screens[n].point(self.last.0 - self.screens[n].m.x, 0).0;

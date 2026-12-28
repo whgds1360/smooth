@@ -708,7 +708,7 @@ impl App {
                 }
             }
             Tick::Reveal => {
-                if let Some(s) = self.screens.iter().find(|s| !self.covered.contains(&s.m.id) && self.at_edge(s) && s.side.hidden_at(self.pointer_edge(s))) {
+                if let Some(s) = self.screens.iter().find(|s| (!self.covered.contains(&s.m.id) || self.start_edges(s.m.id)) && self.at_edge(s) && s.side.hidden_at(self.pointer_edge(s))) {
                     self.revealed = Some((s.m.id, self.pointer_edge(s)));
                     // A recreated taskbar may briefly share this edge.
                     self.check_taskbar(80);
@@ -1554,9 +1554,11 @@ impl App {
         }
         if let Some((m, edge)) = self.revealed {
             // Shown by the pointer at the edge; hidden again once the pointer is elsewhere.
-            let near = !covered.contains(&m) && !self.dragging_outside() && self.screens.iter().any(|s| s.m.id == m && self.near(s) && self.pointer_edge(s) == edge);
-            let busy = self.shown.panel.is_some() || self.shown.menu.is_some() || !matches!(self.grab, crate::input::Grab::None);
-            if (!near && !busy) || (self.st.cfg.bar.hide == Hide::Covered && !self.reached.contains(&(m, edge))) {
+            let near = (!covered.contains(&m) || self.start_edges(m)) && !self.dragging_outside() && self.screens.iter().any(|s| s.m.id == m && self.near(s) && self.pointer_edge(s) == edge);
+            // Covered rows are held by their own panels below, never by a panel on the opposite edge.
+            let busy = !matches!(self.grab, crate::input::Grab::None)
+                || (self.st.cfg.bar.hide != Hide::Covered && (self.shown.panel.is_some() || self.shown.menu.is_some()));
+            if (!near && !busy) || (self.st.cfg.bar.hide == Hide::Covered && !covered.contains(&m) && !self.reached.contains(&(m, edge))) {
                 self.revealed = None;
             } else {
                 self.after(Tick::Look, 400);
@@ -1565,12 +1567,18 @@ impl App {
         self.covered = covered;
         self.aside();
     }
+    // Let Start own its monitor edges temporarily, even over a fullscreen window.
+    pub fn start_edges(&self, id: isize) -> bool {
+        !self.game && self.st.cfg.bar.hide == Hide::Covered
+            && self.shown.panel.as_ref().is_some_and(|p| p.monitor == id && p.what == What::Start)
+    }
     /// Show as much of the bar on each screen as is wanted there.
     pub fn aside(&mut self) {
         for n in 0..self.screens.len() {
             let id = self.screens[n].m.id;
             let full = self.covered.contains(&id);
-            self.screens[n].keep_off(&self.st, full);
+            let reserve_edges = full && !self.start_edges(id);
+            self.screens[n].keep_off(&self.st, reserve_edges);
             let s = &self.screens[n];
             let away = full || self.st.cfg.bar.hide == Hide::Always;
             // It does not leave from under the pointer, except for something that is full screen.
@@ -1593,7 +1601,8 @@ impl App {
                 middle: panel == Some(true) || cargo || self.shown.picker.as_ref().is_some_and(|p| p.monitor == id),
                 news: pointed || shot || self.news(full),
             };
-            let side = if !full && self.st.cfg.bar.hide == Hide::Covered {
+            let languages = self.shown.languages.as_ref().is_some_and(|p| p.monitor == id);
+            let side = if self.st.cfg.bar.hide == Hide::Covered && (!full || scene.used || languages) {
                 let bar = &self.st.cfg.bar;
                 let active = self.shown.panel.as_ref().or(self.shown.menu.as_ref()).filter(|p| p.monitor == id && scene.used).map(|p| {
                     match &p.what {
@@ -1607,8 +1616,8 @@ impl App {
                     }
                 });
                 let preview = matches!(self.panel(), Some(What::Settings(_)));
-                Side::covered(bar, Scene { used: preview, ..scene }, |e| {
-                    self.reached.contains(&(id, e)) && self.revealed != Some((id, e)) && active != Some(e)
+                Side::covered_rows(bar, Scene { used: preview, ..scene }, active, languages, |e| {
+                    (full || self.reached.contains(&(id, e))) && self.revealed != Some((id, e))
                 })
             } else {
                 Side::of(scene)
