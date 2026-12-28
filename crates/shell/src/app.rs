@@ -180,6 +180,7 @@ pub struct App {
     /// Where it is, on which input window.
     pub pointer: Option<(isize, f32, f32)>,
     pub layout_hold: Option<bool>,
+    layout_target: isize,
     pub dismissed_preview_at: Option<(i32, i32)>,
     /// Where the last event had it, on the desktop.
     pub last: (i32, i32),
@@ -311,6 +312,7 @@ impl App {
             hover: None,
             pointer: None,
             layout_hold: None,
+            layout_target: 0,
             dismissed_preview_at: None,
             last: (0, 0),
             switch_cursor: None,
@@ -595,7 +597,7 @@ impl App {
             }
             Tick::HideLanguages => {
                 use windows::Win32::UI::Input::KeyboardAndMouse::{VK_LWIN, VK_RWIN, VK_MENU};
-                if self.soft && self.panel() == Some(&What::Languages) {
+                if self.shown.languages.is_some() || (self.soft && self.panel() == Some(&What::Languages)) {
                     let held = match self.layout_hold {
                         Some(true) => win::held(VK_LWIN) || win::held(VK_RWIN),
                         Some(false) => win::held(VK_MENU),
@@ -603,13 +605,16 @@ impl App {
                     };
                     if held {
                         self.after(Tick::HideLanguages, 25);
+                    } else if self.shown.languages.take().is_some() {
+                        self.layout_hold = None;
+                        self.dirty |= topic::VIEW;
                     } else {
                         self.close(false);
                     }
                 }
             }
             Tick::KeyboardLanguage => {
-                if self.st.cfg.bar.show_language && self.panel() != Some(&What::Languages) {
+                if self.st.cfg.bar.show_language && self.shown.languages.is_none() && self.panel() != Some(&What::Languages) {
                     let label = keys::language_label();
                     if self.st.language_label != label {
                         self.st.language_label = label;
@@ -1758,7 +1763,8 @@ impl App {
     }
     pub fn cycle_layout(&mut self, hold: Option<bool>) {
         let front = wins::foreground();
-        let repeated = self.soft && self.panel() == Some(&What::Languages) && self.before == front;
+        let standalone = self.soft && self.panel() == Some(&What::Languages);
+        let repeated = (standalone || self.shown.languages.is_some()) && self.layout_target == front;
         let current = if repeated { self.st.current_layout } else { keys::current_layout(front) };
         let list = keys::layouts();
         if list.is_empty() { return; }
@@ -1769,14 +1775,21 @@ impl App {
         self.st.current_layout = next.id;
         self.dirty |= topic::CLOCK;
         self.after(Tick::KeyboardLanguage, 60);
-        if hold.is_none() || self.shown.menu.is_some() || (!self.soft && self.shown.panel.is_some()) { return; }
-        let monitor = self.here();
+        if hold.is_none() { return; }
+        let monitor = self.shown.menu.as_ref().or(self.shown.panel.as_ref()).map_or_else(|| self.here(), |p| p.monitor);
         if let Some(from) = self.screen(monitor).and_then(|s| s.island(Island::Status)) {
             self.st.layouts = list;
-            self.before = front;
+            self.layout_target = front;
             self.layout_hold = hold;
-            self.cancel(Tick::Unhover);
-            self.open_soft(What::Languages, monitor, from);
+            if self.shown.languages.is_some() || self.shown.menu.is_some() || (!standalone && self.shown.panel.is_some()) {
+                // Keep the active panel, its text focus and its focus-return target intact.
+                self.shown.languages = Some(Panel { what: What::Languages, monitor, from });
+                self.dirty |= topic::VIEW;
+            } else {
+                self.before = front;
+                self.cancel(Tick::Unhover);
+                self.open_soft(What::Languages, monitor, from);
+            }
             self.later(Tick::HideLanguages, 100);
         }
     }

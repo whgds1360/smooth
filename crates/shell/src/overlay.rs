@@ -200,6 +200,7 @@ pub struct Shown {
     pub panel: Option<Panel>,
     pub menu: Option<Panel>,
     pub tip: Option<Panel>,
+    pub languages: Option<Panel>,
     /// The colour preview outlives hover and the bar itself.
     pub picker: Option<Panel>,
     /// An island under the pointer while it is being dragged, and the pointer's place.
@@ -245,6 +246,7 @@ pub struct Overlay {
     sheet: Option<Surface>,
     menu: Option<Surface>,
     tip: Option<Surface>,
+    languages: Option<Surface>,
     /// The picture under the pointer, and the outline and the shade of the place the window goes to.
     cargo: Option<Surface>,
     target: Option<[Frame; 2]>,
@@ -314,6 +316,7 @@ impl Overlay {
             sheet: None,
             menu: None,
             tip: None,
+            languages: None,
             cargo: None,
             target: None,
             leaving: vec![],
@@ -359,7 +362,7 @@ impl Overlay {
         };
         self.style = GlassStyle::new(&self.gfx, backdrop, self.scale, Self::shadow(st))?;
         let cx = Cx { gfx: &self.gfx, st, motion, ctx: self.ctx, scale: self.scale, lens: &self.lens };
-        for s in self.bar.iter_mut().map(|b| &mut b.1).chain([&mut self.pop, &mut self.sheet, &mut self.menu, &mut self.tip, &mut self.cargo].into_iter().flatten()) {
+        for s in self.bar.iter_mut().map(|b| &mut b.1).chain([&mut self.pop, &mut self.sheet, &mut self.menu, &mut self.tip, &mut self.languages, &mut self.cargo].into_iter().flatten()) {
             s.redo(&cx, &self.style)?;
         }
         self.target = None;
@@ -567,7 +570,10 @@ impl Overlay {
         };
         use smooth_core::config::PopupMotion as P;
         let springy = motion.style == smooth_motion::Style::Springy && !motion.reduced;
-        let mode = |what: &What| if anchor_island(what).is_some() || matches!(what, What::Menu(_)) {
+        let mode = |what: &What| if *what == What::Languages {
+            // Keep the near edge fixed instead of sliding through the status row.
+            match st.cfg.look.popup_motion { P::Slide => P::Fade, P::Click => P::Center, mode => mode }
+        } else if anchor_island(what).is_some() || matches!(what, What::Menu(_)) {
             st.cfg.look.popup_motion
         } else { P::Click };
         let slide = |r: Rect| if r.cy() < cx.ctx.h / 2.0 { -22.0 * self.scale } else { 22.0 * self.scale };
@@ -579,7 +585,8 @@ impl Overlay {
                 _ => point,
             }
         };
-        let slots = [(&mut self.pop, floating(&panel, false), edge_anchor(&panel)), (&mut self.sheet, floating(&panel, true), (0.5, 0.5)), (&mut self.menu, menu, (0.0, 0.0)), (&mut self.tip, tip.clone(), edge_anchor(&tip))];
+        let languages = mine(&shown.languages);
+        let slots = [(&mut self.pop, floating(&panel, false), edge_anchor(&panel)), (&mut self.sheet, floating(&panel, true), (0.5, 0.5)), (&mut self.menu, menu, (0.0, 0.0)), (&mut self.tip, tip.clone(), edge_anchor(&tip)), (&mut self.languages, languages.clone(), edge_anchor(&languages))];
         for (slot, want, anchor) in slots {
             match (slot.as_mut(), want) {
                 (Some(s), Some(p)) => {
@@ -814,7 +821,7 @@ impl Overlay {
                 }
             }
         }
-        for s in [&mut self.tip, &mut self.cargo].into_iter().flatten() {
+        for s in [&mut self.tip, &mut self.languages, &mut self.cargo].into_iter().flatten() {
             s.swapped = false;
         }
         out
@@ -1053,7 +1060,7 @@ impl Overlay {
                 next = Some(next.map_or(t, |n| n.min(t)));
             }
         };
-        for s in self.bar.iter_mut().map(|b| &mut b.1).chain([&mut self.pop, &mut self.sheet, &mut self.menu, &mut self.tip, &mut self.cargo].into_iter().flatten()) {
+        for s in self.bar.iter_mut().map(|b| &mut b.1).chain([&mut self.pop, &mut self.sheet, &mut self.menu, &mut self.tip, &mut self.languages, &mut self.cargo].into_iter().flatten()) {
             soon(s.tick(now));
         }
         self.leaving.retain_mut(|(s, c)| {

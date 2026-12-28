@@ -161,6 +161,21 @@ mod tests {
         Gfx::fonts().unwrap()
     }
     #[test]
+    fn languages_center_on_status_and_clear_both_edges() {
+        let (ctx, st) = screen(1366.0, 768.0);
+        for y in [10.0, 708.0] {
+            let status = rect(304.0, y, 280.0, 50.0);
+            let popup = popover(&st, ctx, status, (332.0, 140.0));
+            assert_eq!(popup.cx(), status.cx());
+            if y < ctx.h / 2.0 {
+                assert!(popup.y >= status.bottom() + 10.0);
+            } else {
+                assert!(popup.bottom() <= status.y - 10.0);
+            }
+        }
+    }
+
+    #[test]
     fn popovers_follow_their_own_row_and_leave_the_other_free() {
         use crate::state::{Quick, What};
         use crate::{overlay, views};
