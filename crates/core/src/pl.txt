@@ -208,6 +208,7 @@ Privacy = Prywatność
 About = O programie
 Clock and status = Zegar i stan
 Modes require the Balanced plan = Tryby wymagają planu zrównoważonego
+Intercept keyboard layout switcher = Przechwytuj okno zmiany układu klawiatury
 Window previews = Podgląd okien
 Keyboard language = Język klawiatury
 Show date = Pokaż datę

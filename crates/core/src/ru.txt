@@ -208,6 +208,7 @@ Privacy = Конфиденциальность
 About = О программе
 Clock and status = Часы и состояние
 Modes require the Balanced plan = Для режимов выберите «Сбалансированная»
+Intercept keyboard layout switcher = Перехватывать окно смены раскладки клавиатуры
 Window previews = Предпросмотр окон
 Keyboard language = Язык клавиатуры
 Show date = Показывать дату

@@ -434,7 +434,7 @@ impl Overlay {
             let Some(i) = anchor_island(&p.what) else { return p.from };
             let find = |id| places.iter().find(|(k, _)| *k == id).map(|(_, r)| *r);
             let mut r = find(i).or_else(|| find(Island::Status)).unwrap_or(p.from);
-            if matches!(p.what, What::Windows(_) | What::Languages | What::Weather) && p.from.w > 0.0 {
+            if matches!(p.what, What::Windows(_)) && p.from.w > 0.0 {
                 r.x = p.from.x;
                 r.w = p.from.w;
             }

@@ -329,6 +329,9 @@ impl App {
             Some((Act::App(id), _)) if matches!(hit, Some((_, Slot::Bar(_), _))) => self.st.tasks.iter().find(|t| t.id == *id).filter(|t| !t.windows.is_empty()).map(|t| t.id.clone()),
             _ => None,
         };
+        if self.soft && self.panel() == Some(&What::Languages) {
+            return;
+        }
         if self.soft {
             let over_it = matches!(hit, Some((_, s, _)) if s == Slot::Pop || matches!(s, Slot::Bar(i) if self.shown.panel.as_ref().is_some_and(|p| crate::overlay::anchor_island(&p.what) == Some(i))));
             match (&windows, self.panel()) {
@@ -1165,6 +1168,7 @@ impl App {
             }
         };
         match k {
+            Key::CycleLayout(win) => self.cycle_layout(Some(win)),
             Key::Win => {
                 if self.shown.panel.is_some() && !self.soft && self.panel() != Some(&What::Start) {
                     self.close(true)

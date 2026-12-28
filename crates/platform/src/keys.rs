@@ -66,6 +66,7 @@ use windows::Win32::UI::WindowsAndMessaging::*;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Key {
+    CycleLayout(bool),
     /// The Windows key on its own.
     Win,
     /// Win+1…9, counted from 0; with Shift: a new window.
@@ -86,6 +87,7 @@ pub enum Key {
     Mute,
 }
 
+pub static LAYOUT: AtomicBool = AtomicBool::new(false);
 pub static WIN: AtomicBool = AtomicBool::new(false);
 pub static ALT_TAB: AtomicBool = AtomicBool::new(false);
 pub static VOLUME: AtomicBool = AtomicBool::new(false);
@@ -130,6 +132,7 @@ struct Verdict {
     key: Option<Key>,
 }
 struct On {
+    layout: bool,
     win: bool,
     alt_tab: bool,
     volume: bool,
@@ -184,6 +187,14 @@ impl Machine {
     fn decide(&mut self, vk: u16, down: bool, was: bool, on: &On) -> Verdict {
         let v = VIRTUAL_KEY(vk);
         let mut out = Verdict::default();
+        if on.layout && !on.switching && !self.down[VK_LCONTROL.0 as usize] && !self.down[VK_RCONTROL.0 as usize] {
+            let space = self.win && !self.alt && v == VK_SPACE;
+            let shift = self.alt && !self.win && matches!(v, VK_LSHIFT | VK_RSHIFT | VK_SHIFT);
+            if down && (space || shift) {
+                if space { self.kept = true; } else { self.alt_kept = true; }
+                return Verdict { swallow: true, mask: false, key: (!was).then_some(Key::CycleLayout(space)) };
+            }
+        }
         match v {
             VK_LWIN | VK_RWIN => {
                 if down {
@@ -301,7 +312,7 @@ unsafe extern "system" fn hook(code: i32, w: WPARAM, l: LPARAM) -> LRESULT {
             let k = &*(l.0 as *const KBDLLHOOKSTRUCT);
             if k.dwExtraInfo != OURS {
                 let down = matches!(w.0 as u32, WM_KEYDOWN | WM_SYSKEYDOWN);
-                let on = On { win: WIN.load(Relaxed), alt_tab: ALT_TAB.load(Relaxed), volume: VOLUME.load(Relaxed), clips: CLIPS.load(Relaxed), switching: SWITCHING.load(Relaxed) };
+                let on = On { layout: LAYOUT.load(Relaxed), win: WIN.load(Relaxed), alt_tab: ALT_TAB.load(Relaxed), volume: VOLUME.load(Relaxed), clips: CLIPS.load(Relaxed), switching: SWITCHING.load(Relaxed) };
                 let v = STATE.with_borrow_mut(|(m, post)| {
                     let held = |v: VIRTUAL_KEY| GetAsyncKeyState(v.0 as i32) < 0;
                     let v = VIRTUAL_KEY(k.vkCode as u16);
@@ -379,7 +390,7 @@ pub fn stop() {
 #[cfg(test)]
 mod tests {
     use super::*;
-    const ALL: On = On { win: true, alt_tab: true, volume: true, clips: true, switching: false };
+    const ALL: On = On { layout: true, win: true, alt_tab: true, volume: true, clips: true, switching: false };
     fn run(m: &mut Machine, on: &On, keys: &[(u16, bool)]) -> Vec<Verdict> {
         keys.iter().map(|k| m.step(k.0, k.1, on)).collect()
     }
@@ -387,6 +398,18 @@ mod tests {
     const ALT: u16 = VK_LMENU.0;
     const TAB: u16 = VK_TAB.0;
 
+    #[test]
+    fn cycle_once_per_second_key_press() {
+        for (first, second) in [(LWIN, VK_SPACE.0), (ALT, VK_LSHIFT.0)] {
+            let v = run(&mut Machine::default(), &ALL, &[(first,true),(second,true),(second,true),(second,false),(second,true),(second,false),(first,false)]);
+            assert_eq!(v.iter().filter_map(|x| x.key).collect::<Vec<_>>(), vec![Key::CycleLayout(first == LWIN); 2]);
+            assert!(v[1..6].iter().all(|x| x.swallow));
+            assert!(v[6].mask);
+            let off = On { layout: false, ..ALL };
+            let native = run(&mut Machine::default(), &off, &[(first,true),(second,true),(second,false),(first,false)]);
+            assert!(native.iter().all(|v| !v.swallow && v.key.is_none()));
+        }
+    }
     #[test]
     fn win_alone_opens_start_and_hides_it_from_windows() {
         let v = run(&mut Machine::default(), &ALL, &[(LWIN, true), (LWIN, true), (LWIN, false)]);
@@ -463,7 +486,7 @@ mod tests {
     }
     #[test]
     fn everything_off_changes_nothing() {
-        let off = On { win: false, alt_tab: false, volume: false, clips: false, switching: false };
+        let off = On { layout: false, win: false, alt_tab: false, volume: false, clips: false, switching: false };
         let v = run(&mut Machine::default(), &off, &[(LWIN, true), (0x31, true), (0x56, true), (LWIN, false), (ALT, true), (TAB, true), (ALT, false), (VK_VOLUME_UP.0, true)]);
         assert!(v.iter().all(|v| *v == Verdict::default()));
     }

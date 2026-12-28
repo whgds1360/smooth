@@ -17,7 +17,7 @@ pub const PREVIEW: (f32, f32) = (230.0, 170.0);
 pub fn size(st: &State, ctx: Ctx, w: &What) -> (f32, f32) {
     let max = ctx.h - 90.0;
     match w {
-        What::Languages => (332.0_f32.min(ctx.w - 24.0), (68.0 + 52.0 * st.layouts.len().max(1) as f32).min(max)),
+        What::Languages => (332.0_f32.min(ctx.w - 24.0), (36.0 + 52.0 * st.layouts.len().max(1) as f32).min(max)),
         What::Weather => (400.0, 376.0),
         What::Windows(id) => {
             let n = windows(st, id).len().max(1);
@@ -58,7 +58,6 @@ pub fn draw(ui: &mut Ui, w: &What) {
     let mut a = ui.p.area().inset(PAD, PAD);
     let i = match w {
         What::Languages => {
-            title(ui, &mut a, tr("Keyboard language"), "");
             if st.layouts.is_empty() {
                 ui.center(tr("Not available"), a, 13.0, 400, c.dim);
             } else {

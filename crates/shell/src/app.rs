@@ -41,6 +41,7 @@ pub enum Tick {
     CoverFrame,
     CoverExpiry,
     KeyboardLanguage,
+    HideLanguages,
     Drives,
     Minute,
     Second,
@@ -178,6 +179,7 @@ pub struct App {
     pub hover: Option<(isize, Slot, Option<Place>)>,
     /// Where it is, on which input window.
     pub pointer: Option<(isize, f32, f32)>,
+    pub layout_hold: Option<bool>,
     pub dismissed_preview_at: Option<(i32, i32)>,
     /// Where the last event had it, on the desktop.
     pub last: (i32, i32),
@@ -308,6 +310,7 @@ impl App {
             agents_at: None,
             hover: None,
             pointer: None,
+            layout_hold: None,
             dismissed_preview_at: None,
             last: (0, 0),
             switch_cursor: None,
@@ -590,9 +593,24 @@ impl App {
                     self.dirty |= topic::MEDIA;
                 }
             }
+            Tick::HideLanguages => {
+                use windows::Win32::UI::Input::KeyboardAndMouse::{VK_LWIN, VK_RWIN, VK_MENU};
+                if self.soft && self.panel() == Some(&What::Languages) {
+                    let held = match self.layout_hold {
+                        Some(true) => win::held(VK_LWIN) || win::held(VK_RWIN),
+                        Some(false) => win::held(VK_MENU),
+                        None => false,
+                    };
+                    if held {
+                        self.after(Tick::HideLanguages, 25);
+                    } else {
+                        self.close(false);
+                    }
+                }
+            }
             Tick::KeyboardLanguage => {
                 if self.st.cfg.bar.show_language && self.panel() != Some(&What::Languages) {
-                    let label = smooth_platform::keys::language_label();
+                    let label = keys::language_label();
                     if self.st.language_label != label {
                         self.st.language_label = label;
                         self.dirty |= topic::CLOCK;
@@ -1361,13 +1379,14 @@ impl App {
     pub fn take_over(&mut self) {
         let g = &self.st.cfg.general;
         let on = !self.run.trial;
+        keys::LAYOUT.store(on && g.layout_switcher, Relaxed);
         keys::WIN.store(on && g.win_key, Relaxed);
         keys::ALT_TAB.store(on && g.alt_tab, Relaxed);
         keys::VOLUME.store(on && g.media_keys, Relaxed);
         // The list of Windows does the job when ours has nothing to show.
         let clips = g.clips_key && self.st.cfg.feeds.clipboard;
         keys::CLIPS.store(on && clips, Relaxed);
-        if on && !self.game && (g.win_key || g.alt_tab || g.media_keys || clips) {
+        if on && !self.game && (g.win_key || g.alt_tab || g.media_keys || clips || g.layout_switcher) {
             keys::start(self.link.post(Msg::Key));
         } else {
             keys::stop();
@@ -1736,6 +1755,31 @@ impl App {
             }
         }
     }
+    pub fn cycle_layout(&mut self, hold: Option<bool>) {
+        let front = wins::foreground();
+        let repeated = self.soft && self.panel() == Some(&What::Languages) && self.before == front;
+        let current = if repeated { self.st.current_layout } else { keys::current_layout(front) };
+        let list = keys::layouts();
+        if list.is_empty() { return; }
+        let index = list.iter().position(|l| l.id == current).map_or(0, |i| (i + 1) % list.len());
+        let next = &list[index];
+        keys::select_layout(front, next.id);
+        self.st.language_label = next.code.clone();
+        self.st.current_layout = next.id;
+        self.dirty |= topic::CLOCK;
+        self.after(Tick::KeyboardLanguage, 60);
+        if hold.is_none() || self.shown.menu.is_some() || (!self.soft && self.shown.panel.is_some()) { return; }
+        let monitor = self.here();
+        if let Some(from) = self.screen(monitor).and_then(|s| s.island(Island::Status)) {
+            self.st.layouts = list;
+            self.before = front;
+            self.layout_hold = hold;
+            self.cancel(Tick::Unhover);
+            self.open_soft(What::Languages, monitor, from);
+            self.later(Tick::HideLanguages, 100);
+        }
+    }
+
     /// Open by pointing: no keyboard, and it leaves with the pointer.
     pub fn open_soft(&mut self, what: What, monitor: isize, from: Rect) {
         self.shown.panel = Some(Panel { what, monitor, from });
@@ -2210,7 +2254,7 @@ impl App {
         }
         let g = |c: &Config| {
             let g = &c.general;
-            (g.replace_taskbar, g.win_key, g.alt_tab, g.media_keys, g.clips_key && c.feeds.clipboard, c.bar.reserve_space, c.bar.hide)
+            (g.replace_taskbar, g.layout_switcher, g.win_key, g.alt_tab, g.media_keys, g.clips_key && c.feeds.clipboard, c.bar.reserve_space, c.bar.hide)
         };
         if Edge::ALL.iter().any(|&e| was.bar.occupied(e) != now.bar.occupied(e)) {
             self.reserve();

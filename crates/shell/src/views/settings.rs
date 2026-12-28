@@ -315,6 +315,7 @@ fn rows(l: &mut List, p: Page) {
             l.pick(tr("Language"), "", picks!(cfg.general.language, general.language; tr("Automatic") => Lang::Auto, "English" => Lang::En, "Polski" => Lang::Pl, "Русский" => Lang::Ru));
             l.field(tr("What to call you"), "", Field::Name, st.user.split(' ').next().unwrap_or(""));
             l.scale(tr("Size"), cfg.general.size, Slide::Scale);
+            l.toggle(tr("Intercept keyboard layout switcher"), "", cfg.general.layout_switcher, |c| c.general.layout_switcher ^= true);
             l.toggle(tr("Window previews"), "", cfg.general.window_previews, |c| c.general.window_previews ^= true);
             l.toggle(tr("Show percentages on sliders"), "", cfg.general.slider_percent, |c| c.general.slider_percent ^= true);
             l.section("Windows");

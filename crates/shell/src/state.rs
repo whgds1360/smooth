@@ -173,6 +173,7 @@ pub enum Act {
     Build(bool),
     ClearSearch,
     ExpandSearch,
+    CycleLayout,
     SelectLayout(isize),
     None,
     Open(What),

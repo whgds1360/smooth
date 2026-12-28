@@ -190,6 +190,7 @@ pub struct General {
     pub size: Size,
     pub slider_percent: bool,
     pub window_previews: bool,
+    pub layout_switcher: bool,
     pub replace_taskbar: bool,
     pub mini_bin: bool,
     pub win_key: bool,
@@ -347,6 +348,7 @@ impl Default for General {
             size: Size::Normal,
             slider_percent: true,
             window_previews: true,
+            layout_switcher: true,
             replace_taskbar: true,
             mini_bin: false,
             win_key: true,
@@ -619,7 +621,7 @@ mod tests {
         assert_eq!(new.bar.edge_of(Island::Status), Edge::Top);
         assert!(!new.bar.alignment.contains_key(&Island::Pill));
         assert!(new.bar.show_date && new.bar.show_cover);
-        assert!(new.bar.show_language && new.general.window_previews);
+        assert!(new.bar.show_language && new.general.window_previews && new.general.layout_switcher);
     }
 
     #[test]
@@ -688,6 +690,7 @@ mod tests {
         c.bar.tray_size = Size::Large;
         c.general.size = Size::Percent(107);
         c.general.slider_percent = false;
+        c.general.layout_switcher = false;
         c.general.window_previews = false;
         c.bar.show_language = false;
         c.search.show_pinned = false;
