@@ -182,7 +182,18 @@ impl Motion {
     /// Selection rings, dragged things finding their place, icon magnification.
     /// Moving a whole panel across the screen needs less overshoot than a local resize.
     pub fn morph(&self, crosses_screen: bool) -> Option<Spring> {
-        if crosses_screen { self.spring(16.0, 1.0) } else { self.spring(17.0, 0.9) }
+        if crosses_screen || self.style == Style::Calm {
+            self.spring(if crosses_screen { 16.0 } else { 17.0 }, 1.0)
+        } else {
+            self.spring(21.0, 0.76)
+        }
+    }
+    /// Let the edges settle separately, even when the panel travels across the screen.
+    pub fn morph_size(&self, position: Option<Spring>) -> Option<Spring> {
+        match (self.style, position) {
+            (Style::Springy, Some(_)) => self.spring(22.0, 0.72),
+            _ => position,
+        }
     }
     pub fn follow(&self) -> Option<Spring> {
         self.spring(22.0, 0.82)
@@ -286,6 +297,23 @@ mod tests {
         let mut a = Animated::new(0.0);
         a.go(Instant::now(), 5.0, m.panel());
         assert_eq!(a.value(Instant::now()), 5.0);
+    }
+
+    #[test]
+    fn morph_has_a_small_rebound_only_when_requested() {
+        for speed in [Speed::Relaxed, Speed::Normal, Speed::Snappy] {
+            for cross in [false, true] {
+                let m = Motion { speed, ..Motion::default() };
+                let pos = m.morph(cross);
+                let size = m.morph_size(pos).unwrap();
+                assert!((0.03..0.05).contains(&size.overshoot()));
+                assert!(pos.unwrap().overshoot() < 0.03);
+                assert_eq!(pos.unwrap().overshoot() > 0.0, !cross);
+                let calm = Motion { style: Style::Calm, ..m };
+                assert_eq!(calm.morph_size(calm.morph(cross)), calm.morph(cross));
+                assert!(m.morph_size(None).is_none());
+            }
+        }
     }
 
     #[test]

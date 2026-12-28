@@ -848,7 +848,8 @@ impl Surface {
             self.page.paint(cx, &self.glass, what, r, false)?;
         }
         self.rect = r;
-        self.glass.move_to(self.shape(cx, r), spring)
+        let size = if morph { cx.motion.morph_size(spring) } else { spring };
+        self.glass.morph_to(self.shape(cx, r), spring, size)
     }
     /// Colours or sizes changed: start over, without a transition.
     pub fn redo(&mut self, cx: &Cx, style: &GlassStyle) -> Result<()> {
