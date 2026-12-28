@@ -2,29 +2,58 @@
 //! rest of the program does, typing stays immediate.
 use crate::Post;
 
-pub fn language_label() -> String {
-    use windows::Win32::Globalization::{GetLocaleInfoW, LOCALE_SABBREVLANGNAME};
-    unsafe {
-        let thread = GetWindowThreadProcessId(GetForegroundWindow(), None);
-        let lang = GetKeyboardLayout(thread).0 as u32 & 0xffff;
-        match lang & 0x3ff {
-            25 => "РУС".into(),
-            9 => "ENG".into(),
-            _ => {
-                let mut buf = [0u16; 16];
-                GetLocaleInfoW(lang, LOCALE_SABBREVLANGNAME, Some(&mut buf));
-                crate::util::text(&buf)
-            }
-        }
+use windows::Win32::Globalization::{GetLocaleInfoW, LOCALE_SABBREVLANGNAME, LOCALE_SLOCALIZEDDISPLAYNAME};
+
+fn locale(lang: u32, kind: u32) -> String {
+    let mut buf = [0u16; 160];
+    unsafe { GetLocaleInfoW(lang, kind, Some(&mut buf)); }
+    crate::util::text(&buf)
+}
+
+fn short(lang: u32) -> String {
+    match lang & 0x3ff {
+        25 => "РУС".into(),
+        9 => "ENG".into(),
+        _ => locale(lang, LOCALE_SABBREVLANGNAME),
     }
 }
 
-pub fn next_language() {
+pub fn language_label() -> String {
+    short(current_layout(crate::wins::foreground()) as u32 & 0xffff)
+}
+
+pub fn current_layout(target: isize) -> isize {
+    unsafe { GetKeyboardLayout(GetWindowThreadProcessId(HWND(target as _), None)).0 as isize }
+}
+
+pub struct Layout {
+    pub id: isize,
+    pub code: String,
+    pub title: String,
+}
+
+pub fn layouts() -> Vec<Layout> {
     unsafe {
-        let win = GetForegroundWindow();
-        if !win.0.is_null() {
-            let _ = PostMessageW(Some(win), WM_INPUTLANGCHANGEREQUEST, WPARAM(0), LPARAM(1));
-        }
+        let n = GetKeyboardLayoutList(None).max(0) as usize;
+        if n == 0 { return vec![]; }
+        let mut list = vec![HKL::default(); n];
+        let count = GetKeyboardLayoutList(Some(&mut list)).max(0) as usize;
+        list.truncate(count);
+        list.iter().map(|h| {
+            let id = h.0 as isize;
+            let lang = id as u32 & 0xffff;
+            let mut title = locale(lang, LOCALE_SLOCALIZEDDISPLAYNAME);
+            if title.is_empty() || list.iter().any(|other| other != h && other.0 as u32 & 0xffff == lang) {
+                title = format!("{title} ({:08X})", id as u32);
+            }
+            Layout { id, code: short(lang), title }
+        }).collect()
+    }
+}
+
+pub fn select_layout(target: isize, id: isize) {
+    if target != 0 && crate::wins::exists(target) {
+        unsafe { let _ = PostMessageW(Some(HWND(target as _)), WM_INPUTLANGCHANGEREQUEST, WPARAM(0), LPARAM(id)); }
     }
 }
 use std::cell::RefCell;

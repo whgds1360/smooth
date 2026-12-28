@@ -73,7 +73,7 @@ pub fn anchor_island(w: &What) -> Option<Island> {
     match w {
         What::Settings(_) => Some(Island::Settings),
         What::Quick(Quick::Tray) => Some(Island::Tray),
-        What::Home | What::Weather | What::Quick(_) | What::Code | What::Clips | What::Shot | What::Update => Some(Island::Status),
+        What::Home | What::Languages | What::Weather | What::Quick(_) | What::Code | What::Clips | What::Shot | What::Update => Some(Island::Status),
         What::Start | What::Windows(_) => Some(Island::Apps),
         What::Widget(i) => Some(*i),
         _ => None,
@@ -434,7 +434,7 @@ impl Overlay {
             let Some(i) = anchor_island(&p.what) else { return p.from };
             let find = |id| places.iter().find(|(k, _)| *k == id).map(|(_, r)| *r);
             let mut r = find(i).or_else(|| find(Island::Status)).unwrap_or(p.from);
-            if matches!(p.what, What::Windows(_)) && p.from.w > 0.0 {
+            if matches!(p.what, What::Windows(_) | What::Languages | What::Weather) && p.from.w > 0.0 {
                 r.x = p.from.x;
                 r.w = p.from.w;
             }

@@ -17,6 +17,7 @@ pub const PREVIEW: (f32, f32) = (230.0, 170.0);
 pub fn size(st: &State, ctx: Ctx, w: &What) -> (f32, f32) {
     let max = ctx.h - 90.0;
     match w {
+        What::Languages => (332.0_f32.min(ctx.w - 24.0), (68.0 + 52.0 * st.layouts.len().max(1) as f32).min(max)),
         What::Weather => (400.0, 376.0),
         What::Windows(id) => {
             let n = windows(st, id).len().max(1);
@@ -56,6 +57,15 @@ pub fn draw(ui: &mut Ui, w: &What) {
     let (st, c) = (ui.st, ui.c);
     let mut a = ui.p.area().inset(PAD, PAD);
     let i = match w {
+        What::Languages => {
+            title(ui, &mut a, tr("Keyboard language"), "");
+            if st.layouts.is_empty() {
+                ui.center(tr("Not available"), a, 13.0, 400, c.dim);
+            } else {
+                ui.out.body = Some((a, st.layouts.len() as f32 * 52.0));
+            }
+            return;
+        }
         What::Weather => return weather(ui, a),
         What::Windows(id) => return app_windows(ui, id),
         What::Carried(h) => {
@@ -498,6 +508,23 @@ fn preview(ui: &mut Ui, w: &Win, r: Rect, closes: bool) {
 pub fn body(ui: &mut Ui, w: &What) {
     let st = ui.st;
     let mut a = ui.p.area();
+    if *w == What::Languages {
+        let c = ui.c;
+        for layout in &st.layouts {
+            let row = a.cut_top(52.0).inset(0.0, 2.0);
+            let active = layout.id == st.current_layout;
+            ui.p.fill(row, 14.0, if active { c.accent.alpha(0.20) } else { c.card });
+            let mut line = row.inset(12.0, 0.0);
+            let badge = line.cut_left(46.0).center(46.0, 28.0);
+            ui.p.fill(badge, 9.0, if active { c.accent } else { c.raised });
+            ui.center(&layout.code, badge, 12.0, 600, if active { c.on_accent } else { c.text });
+            line.cut_left(12.0);
+            if active { ui.p.icon(g::CHECK, line.cut_right(20.0), 13.0, c.accent); }
+            ui.text(&layout.title, line, 13.0, 500, c.text);
+            ui.spot(row, &layout.title, 14.0, Act::SelectLayout(layout.id)).role = Role::Radio(active);
+        }
+        return;
+    }
     if *w == What::Widget(Island::Ai) {
         let all: Vec<_> = plans(st).cloned().collect();
         for p in &all {

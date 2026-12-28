@@ -173,7 +173,7 @@ mod tests {
             let status = row.iter().find(|p| p.0 == Island::Status).unwrap().1;
             let apps = row.iter().find(|p| p.0 == Island::Apps).unwrap().1;
             let quick = [Quick::Main, Quick::Wifi, Quick::Bluetooth, Quick::Sound, Quick::Power, Quick::EditTiles];
-            for what in quick.map(What::Quick).into_iter().chain([What::Home, What::Weather, What::Clips, What::Shot]) {
+            for what in quick.map(What::Quick).into_iter().chain([What::Home, What::Languages, What::Weather, What::Clips, What::Shot]) {
                 assert_eq!(overlay::anchor_island(&what), Some(Island::Status));
                 let r = popover(&st, ctx, status, views::size(&st, &sh, ctx, &what));
                 if edge == Edge::Top {

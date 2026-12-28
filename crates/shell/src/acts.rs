@@ -63,7 +63,7 @@ impl App {
                 if self.is_open(&w, at.monitor) && !self.soft {
                     self.close(true)
                 } else {
-                    let from = matches!(w, What::Widget(smooth_core::config::Island::Apps)).then_some(at.from);
+                    let from = matches!(w, What::Languages | What::Weather | What::Widget(smooth_core::config::Island::Apps)).then_some(at.from);
                     self.open(w, Some(at.monitor), from)
                 }
             }
@@ -338,7 +338,12 @@ impl App {
                 let _ = self.to.audio.send(audio::Cmd::SessionMute(exe, on));
                 self.dirty |= topic::SOUND;
             }
-            Act::NextLanguage => smooth_platform::keys::next_language(),
+            Act::SelectLayout(id) => {
+                let target = self.before();
+                self.close(true);
+                smooth_platform::keys::select_layout(target, id);
+                self.after(Tick::KeyboardLanguage, 60);
+            }
             Act::Mode(m) => {
                 power::set_mode(m);
                 self.st.mode = power::mode();

@@ -297,7 +297,7 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
                     }
                     StatusGroup::Language => {
                         if st.cfg.bar.show_language && !st.language_label.is_empty() {
-                            chunk(f, tr("Keyboard language"), st.language_label.clone(), Act::NextLanguage, &mut |f| {
+                            chunk(f, tr("Keyboard language"), st.language_label.clone(), Act::Toggle(What::Languages), &mut |f| {
                                 f.add(28.0, |ui, r| ui.center(&st.language_label, r, 12.0, 600, c.text));
                             });
                         }

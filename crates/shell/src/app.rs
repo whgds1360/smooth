@@ -591,7 +591,7 @@ impl App {
                 }
             }
             Tick::KeyboardLanguage => {
-                if self.st.cfg.bar.show_language {
+                if self.st.cfg.bar.show_language && self.panel() != Some(&What::Languages) {
                     let label = smooth_platform::keys::language_label();
                     if self.st.language_label != label {
                         self.st.language_label = label;
@@ -1577,7 +1577,7 @@ impl App {
                         What::Quick(Quick::Tray) if bar.order.contains(&Island::Tray) => bar.edge_of(Island::Tray),
                         What::Widget(i) => bar.edge_of(*i),
                         What::Windows(_) => bar.edge_of(Island::Apps),
-                        What::Weather | What::Quick(_) => bar.edge_of(Island::Status),
+                        What::Languages | What::Weather | What::Quick(_) => bar.edge_of(Island::Status),
                         What::Menu(_) => if p.from.cy() < s.ctx.h * 0.5 { Edge::Top } else { Edge::Bottom },
                         _ => bar.edge_of(Island::Status),
                     }
@@ -1698,7 +1698,7 @@ impl App {
         let island = match &what {
             What::Widget(i) => *i,
             What::Quick(Quick::Tray) => Island::Tray,
-            What::Weather | What::Quick(_) => Island::Status,
+            What::Languages | What::Weather | What::Quick(_) => Island::Status,
             What::Windows(_) => Island::Apps,
             _ => Island::Status,
         };
@@ -1745,6 +1745,12 @@ impl App {
     }
     /// Have ready what a panel is going to show.
     fn prepare(&mut self, w: &What) {
+        if *w == What::Languages {
+            let front = wins::foreground();
+            let target = if self.screens.iter().any(|s| s.input == front) { self.before } else { front };
+            self.st.layouts = smooth_platform::keys::layouts();
+            self.st.current_layout = smooth_platform::keys::current_layout(target);
+        }
         let watch = matches!(w, What::Quick(Quick::Sound) | What::Home);
         let _ = self.to.audio.send(audio::Cmd::Meter(matches!(w, What::Quick(Quick::Input))));
         let _ = self.to.audio.send(audio::Cmd::Watch(watch));
