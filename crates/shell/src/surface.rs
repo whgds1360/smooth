@@ -849,7 +849,8 @@ impl Surface {
         }
         self.rect = r;
         let size = if morph { cx.motion.morph_size(spring) } else { spring };
-        self.glass.morph_to(self.shape(cx, r), spring, size, vertical)
+        // Cross-edge transitions share one curve for the entire rectangle.
+        self.glass.morph_to(self.shape(cx, r), vertical.or(spring), vertical.or(size))
     }
     /// Colours or sizes changed: start over, without a transition.
     pub fn redo(&mut self, cx: &Cx, style: &GlassStyle) -> Result<()> {

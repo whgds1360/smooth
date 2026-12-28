@@ -295,19 +295,14 @@ impl Glass {
 
     /// Head for a shape. `None` jumps there.
     pub fn move_to(&self, s: Shape, spring: Option<Spring>) -> Result<()> {
-        self.morph_to(s, spring, spring, None)
+        self.morph_to(s, spring, spring)
     }
-    pub fn morph_to(&self, s: Shape, position: Option<Spring>, size: Option<Spring>, vertical: Option<Spring>) -> Result<()> {
+    pub fn morph_to(&self, s: Shape, position: Option<Spring>, size: Option<Spring>) -> Result<()> {
         let now = Instant::now();
         let target = self.numbers(s);
         let mut vals = self.values.borrow_mut();
         for (i, a) in vals.iter_mut().enumerate() {
-            // Animate height and vertical anchor together to keep both edges bounded.
-            let spring = match i {
-                1 | 3 if vertical.is_some() => vertical,
-                0 | 1 => position,
-                _ => size,
-            };
+            let spring = if i < 2 { position } else { size };
             if a.target() == target[i] && (spring.is_some() || a.settled(now)) {
                 continue;
             }

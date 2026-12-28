@@ -23,11 +23,12 @@ use windows::UI::Composition::Desktop::DesktopWindowTarget;
 use windows::UI::Composition::*;
 
 /// Limit the spring analytically for both edges. Coordinates are physical pixels.
-fn vertical_spring(motion: Motion, from: Rect, to: Rect, top: f32, bottom: f32) -> Option<smooth_motion::Spring> {
+fn vertical_spring(motion: Motion, from: Rect, to: Rect, top: f32, bottom: f32, width: f32) -> Option<smooth_motion::Spring> {
     let base = motion.morph(true)?;
     if motion.style == smooth_motion::Style::Calm { return Some(base); }
     let mut ratio = 0.045_f32;
-    for (travel, gap) in [(from.y - to.y, to.y - top), (to.bottom() - from.bottom(), bottom - to.bottom())] {
+    for (travel, gap) in [(from.y - to.y, to.y - top), (to.bottom() - from.bottom(), bottom - to.bottom()),
+        (from.x - to.x, to.x), (to.right() - from.right(), width - to.right())] {
         if travel > 0.0 {
             ratio = ratio.min((gap - 3.0).clamp(0.0, 8.0) / travel);
         }
@@ -41,21 +42,25 @@ fn vertical_spring(motion: Motion, from: Rect, to: Rect, top: f32, bottom: f32) 
 fn vertical_rebound_clears_both_rows() {
     for speed in [smooth_motion::Speed::Relaxed, smooth_motion::Speed::Normal, smooth_motion::Speed::Snappy] {
         let motion = Motion { speed, ..Default::default() };
-        let a = rect(0.0, 60.0, 400.0, 430.0);
-        let b = rect(0.0, 750.0, 200.0, 180.0);
+        let a = rect(250.0, 60.0, 400.0, 430.0);
+        let b = rect(500.0, 750.0, 200.0, 180.0);
         for (from, to) in [(a,b), (b,a)] {
-            let spring = vertical_spring(motion, from, to, 50.0, 940.0).unwrap();
+            let spring = vertical_spring(motion, from, to, 50.0, 940.0, 1920.0).unwrap();
             let mut peak = 0.0_f32;
             for step in 0..1000 {
                 let t = step as f32 / 1000.0;
                 let y = spring.sample(from.y, 0.0, to.y, t).0;
                 let h = spring.sample(from.h, 0.0, to.h, t).0;
+                let x = spring.sample(from.cx(), 0.0, to.cx(), t).0;
+                let progress = (x - from.cx()) / (to.cx() - from.cx());
+                let expected = from.cy() + progress * (to.cy() - from.cy());
+                assert!((y + h * 0.5 - expected).abs() < 0.01);
                 assert!(y >= 52.99 && y + h <= 937.01);
                 peak = peak.max((to.y - y).max(y + h - to.bottom()));
             }
             assert!(peak > 5.0);
         }
-        assert_eq!(vertical_spring(motion, a, b, 50.0, 932.0).unwrap().overshoot(), 0.0);
+        assert_eq!(vertical_spring(motion, a, b, 50.0, 932.0, 1920.0).unwrap().overshoot(), 0.0);
     }
 }
 
@@ -604,7 +609,7 @@ impl Overlay {
                             if st.cfg.bar.edge_of(*island) == Edge::Top { top = top.max(row.bottom()); }
                             else { bottom = bottom.min(row.y); }
                         }
-                        vertical_spring(motion, s.glass.shape(Instant::now()).rect, px(r, self.scale), top, bottom)
+                        vertical_spring(motion, s.glass.shape(Instant::now()).rect, px(r, self.scale), top, bottom, cx.ctx.w * self.scale)
                     } else { None };
                     s.update(&cx, &p.what, r, dirty, spring, vertical)?;
                 }
