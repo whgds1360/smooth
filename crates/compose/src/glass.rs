@@ -364,18 +364,18 @@ impl Glass {
     }
     /// Fade and scale in from the point nearest its owner.
     pub fn pop_in(&self, from: (f32, f32), time: Duration) -> Result<()> {
-        self.expand_from(from, time, 0.93)
+        self.expand_from(from, time, 0.93, false)
     }
-    pub fn expand_from(&self, from: (f32, f32), time: Duration, initial: f32) -> Result<()> {
+    pub fn expand_from(&self, from: (f32, f32), time: Duration, initial: f32, springy: bool) -> Result<()> {
         self.show()?;
         if time.is_zero() {
             return Ok(());
         }
         self.root.SetCenterPoint(Vector3 { X: from.0, Y: from.1, Z: 0.0 })?;
         fade(&self.root, Some(0.0), 1.0, time, Duration::ZERO)?;
-        zoom(&self.root, Some(initial), 1.0, time)
+        styled_zoom(&self.root, Some(initial), 1.0, time, springy)
     }
-    pub fn panel_fade(&self, opening: bool, dy: f32, time: Duration) -> Result<()> {
+    pub fn panel_fade(&self, opening: bool, dy: f32, time: Duration, springy: bool) -> Result<()> {
         if opening {
             self.show()?;
         } else if time.is_zero() || !self.visible() {
@@ -389,21 +389,21 @@ impl Glass {
             let c = self.root.Compositor()?;
             let a = c.CreateScalarKeyFrameAnimation()?;
             if opening { a.InsertKeyFrame(0.0, dy)?; }
-            a.InsertKeyFrameWithEasingFunction(1.0, if opening { 0.0 } else { dy }, &ease(&c)?)?;
+            a.InsertKeyFrameWithEasingFunction(1.0, if opening { 0.0 } else { dy }, &panel_ease(&c, springy, opening)?)?;
             a.SetDuration(span(time))?;
             self.root.StartAnimation(h!("Offset.Y"), &a)?;
         }
         fade(&self.root, opening.then_some(0.0), if opening { 1.0 } else { 0.0 }, time, Duration::ZERO)
     }
     pub fn pop_out(&self, time: Duration) -> Result<()> {
-        self.shrink(None, time)
+        self.shrink(None, time, false)
     }
     pub fn fade_in_place(&self, time: Duration) -> Result<()> {
         let r = self.target().rect;
         self.root.SetCenterPoint(Vector3 { X: r.cx(), Y: r.cy(), Z: 0.0 })?;
         self.pop_out(time)
     }
-    pub fn shrink(&self, to: Option<(f32, f32)>, time: Duration) -> Result<()> {
+    pub fn shrink(&self, to: Option<(f32, f32)>, time: Duration, springy: bool) -> Result<()> {
         if time.is_zero() || !self.visible() {
             return self.hide();
         }
@@ -413,7 +413,7 @@ impl Glass {
         if let Some((x, y)) = to {
             self.root.SetCenterPoint(Vector3 { X: x, Y: y, Z: 0.0 })?;
         }
-        zoom(&self.root, None, if to.is_some() { 0.04 } else { 0.96 }, time)
+        styled_zoom(&self.root, None, if to.is_some() { 0.04 } else { 0.96 }, time, springy)
     }
     /// On its way out, but still to be seen.
     pub fn leaving(&self) -> bool {
@@ -473,13 +473,25 @@ pub fn fade(v: &impl Interface, from: Option<f32>, to: f32, time: Duration, dela
 const SIDES: [&HSTRING; 2] = [h!("Scale.X"), h!("Scale.Y")];
 
 pub fn zoom(v: &impl Interface, from: Option<f32>, to: f32, time: Duration) -> Result<()> {
+    styled_zoom(v, from, to, time, false)
+}
+
+// A bounded overshoot keeps thumbnails in sync with the end of the animation.
+// Retreat stays monotonic so a nearly collapsed panel cannot flip over.
+fn panel_ease(c: &Compositor, springy: bool, opening: bool) -> Result<CubicBezierEasingFunction> {
+    if !springy { return ease(c); }
+    let y = if opening { 1.36 } else { 0.8 };
+    c.CreateCubicBezierEasingFunction(Vector2 { X: 0.23, Y: y }, Vector2 { X: 0.48, Y: 1.0 })
+}
+
+fn styled_zoom(v: &impl Interface, from: Option<f32>, to: f32, time: Duration, springy: bool) -> Result<()> {
     let v: Visual = v.cast()?;
     let c = v.Compositor()?;
     let a = c.CreateScalarKeyFrameAnimation()?;
     if let Some(f) = from {
         a.InsertKeyFrame(0.0, f)?;
     }
-    a.InsertKeyFrameWithEasingFunction(1.0, to, &ease(&c)?)?;
+    a.InsertKeyFrameWithEasingFunction(1.0, to, &panel_ease(&c, springy, from.is_some())?)?;
     a.SetDuration(span(time.max(Duration::from_millis(1))))?;
     SIDES.iter().try_for_each(|n| v.StartAnimation(n, &a))
 }

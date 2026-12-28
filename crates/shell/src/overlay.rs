@@ -524,6 +524,7 @@ impl Overlay {
             Some((bar.rect.x + spot.r.cx(), bar.rect.y + spot.r.cy()))
         };
         use smooth_core::config::PopupMotion as P;
+        let springy = motion.style == smooth_motion::Style::Springy && !motion.reduced;
         let mode = |what: &What| if anchor_island(what).is_some() || matches!(what, What::Menu(_)) {
             st.cfg.look.popup_motion
         } else { P::Click };
@@ -577,11 +578,11 @@ impl Overlay {
                         self.preview_fade = motion.content_in().mul_f32(0.5);
                     }
                     if matches!(mode(&p.what), P::Slide | P::Fade | P::Instant) {
-                        s.glass.panel_fade(true, if mode(&p.what) == P::Slide { slide(r) } else { 0.0 }, time)?;
+                        s.glass.panel_fade(true, if mode(&p.what) == P::Slide { slide(r) } else { 0.0 }, time, springy)?;
                     } else if let Some((x, y)) = pivot(&p.what, r) {
-                        s.glass.expand_from((x * self.scale, y * self.scale), time.mul_f32(1.6), 0.04)?;
+                        s.glass.expand_from((x * self.scale, y * self.scale), time.mul_f32(1.6), 0.04, springy)?;
                     } else {
-                        s.glass.pop_in((at.0 * self.scale, at.1 * self.scale), time)?;
+                        s.glass.expand_from((at.0 * self.scale, at.1 * self.scale), time, 0.93, springy && anchor_island(&p.what).is_some())?;
                     }
                     *slot = Some(s);
                 }
@@ -593,9 +594,9 @@ impl Overlay {
                     }
                     if matches!(mode(&s.what), P::Slide | P::Fade | P::Instant) {
                         let time = if mode(&s.what) == P::Instant { Duration::ZERO } else { motion.popover() };
-                        s.glass.panel_fade(false, if mode(&s.what) == P::Slide { slide(s.rect) } else { 0.0 }, time)?;
+                        s.glass.panel_fade(false, if mode(&s.what) == P::Slide { slide(s.rect) } else { 0.0 }, time, springy)?;
                     } else if let Some((x, y)) = pivot(&s.what, s.rect) {
-                        s.glass.shrink(Some((x * self.scale, y * self.scale)), motion.popover().mul_f32(1.3))?;
+                        s.glass.shrink(Some((x * self.scale, y * self.scale)), motion.popover().mul_f32(1.3), springy)?;
                     } else if matches!(s.what, What::Windows(_)) {
                         s.glass.fade_in_place(motion.popover())?;
                     } else {
