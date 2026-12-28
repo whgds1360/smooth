@@ -205,6 +205,10 @@ impl Motion {
     pub fn sink(&self) -> Option<Spring> {
         self.spring(24.0, 1.0)
     }
+    /// Fast enough to track dragging, with a small overshoot when motion stops.
+    pub fn floating_drag(&self) -> Option<Spring> {
+        if self.style == Style::Calm { self.follow() } else { self.spring(46.0, 0.72) }
+    }
     /// When the wave that starts at the pointer gets `far` away from it.
     pub fn wave(&self, far: f32) -> Duration {
         self.time((far / 8.0).clamp(0.0, 120.0))
@@ -286,6 +290,18 @@ mod tests {
         let mut a = Animated::new(0.0);
         a.go(Instant::now(), 5.0, m.panel());
         assert_eq!(a.value(Instant::now()), 5.0);
+    }
+
+    #[test]
+    fn floating_drag_settles_without_a_second_swing() {
+        for speed in [Speed::Relaxed, Speed::Normal, Speed::Snappy] {
+            let m = Motion { speed, ..Default::default() };
+            let spring = m.floating_drag().unwrap();
+            assert!((0.03..0.05).contains(&spring.overshoot()));
+            assert!((spring.sample(0.0, 0.0, 1.0, 0.25).0 - 1.0).abs() < 0.005);
+            assert_eq!(Motion { style: Style::Calm, ..m }.floating_drag().unwrap().overshoot(), 0.0);
+            assert!(Motion { reduced: true, ..m }.floating_drag().is_none());
+        }
     }
 
     #[test]

@@ -554,6 +554,9 @@ impl Overlay {
                         motion.morph(changed_edge)
                     } else if changed_edge || matches!(p.what, What::Menu(_)) && s.what != p.what {
                         None
+                    } else if s.what == p.what && matches!(p.what, What::Settings(_)) && shown.settings_pos.is_some()
+                        && s.rect.w == r.w && s.rect.h == r.h {
+                        motion.floating_drag()
                     } else if s.what == p.what {
                         motion.follow()
                     } else {
