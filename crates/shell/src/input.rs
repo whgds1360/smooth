@@ -93,7 +93,14 @@ impl App {
         if !self.screens[n].side.hidden_at(edge) || self.waiting(Tick::Reveal) || (self.covered.contains(&self.screens[n].m.id) && !self.start_edges(self.screens[n].m.id)) {
             return;
         }
-        let x = self.screens[n].point(self.last.0 - self.screens[n].m.x, 0).0;
+        // The entire popup receives mouse movement, including the calendar and its notes field.
+        let s = &self.screens[n];
+        let pointer = self.pointer();
+        if !self.st.cfg.bar.occupied(edge) || !s.on_edge_strip(edge, pointer) || !self.at_edge(s)
+            || self.revealed == Some((s.m.id, edge)) {
+            return;
+        }
+        let x = s.point(pointer.0 - s.m.x, 0).0;
         self.screens[n].touched(edge, self.motion, x);
         self.after(Tick::Reveal, 30);
     }

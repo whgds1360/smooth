@@ -969,6 +969,10 @@ impl Overlay {
             self.mask(st);
         }
     }
+    pub fn on_edge_strip(&self, edge: Edge, (x, y): (i32, i32)) -> bool {
+        let strip = edge_strip(self.side, self.kept_off, self.replacing_taskbar, edge, self.scale, self.m.w, self.m.h);
+        inside_strip(strip, x - self.m.x, y - self.m.y)
+    }
     /// The pointer touches the edge where the bar is hidden: answer at once.
     pub fn touched(&mut self, edge: Edge, motion: Motion, x: f32) {
         let time = motion.bloom();
@@ -1137,6 +1141,26 @@ impl Drop for Overlay {
         crate::drop::refuse(self.input);
         win::destroy(self.input);
         win::destroy(self.show);
+    }
+}
+
+fn inside_strip(strip: Option<(i32, i32, i32, i32, i32)>, x: i32, y: i32) -> bool {
+    strip.is_some_and(|(left, top, right, bottom, _)| (left..right).contains(&x) && (top..bottom).contains(&y))
+}
+
+#[test]
+fn panel_motion_does_not_touch_the_edge_strip() {
+    for scale in [1.0, 1.5, 2.0] {
+        for &edge in Edge::ALL {
+            let strip = edge_strip(Side::Panel, false, false, edge, scale, 1920, 1080);
+            for y in [10, 300, 540, 640, 1070] {
+                assert!(!inside_strip(strip, 600, y));
+            }
+            let y = if edge == Edge::Top { 0 } else { 1079 };
+            assert!(inside_strip(strip, 600, y));
+            assert!(!inside_strip(strip, 1920, y));
+            assert!(!inside_strip(None, 600, y));
+        }
     }
 }
 
