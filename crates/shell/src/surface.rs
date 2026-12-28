@@ -797,7 +797,7 @@ impl Surface {
         Shape { rect: px(r, cx.scale), radius: views::radius(&self.what, r.h) * cx.scale }
     }
     /// Show `what` at `r`. Paints only when `dirty` touches what is shown.
-    pub fn update(&mut self, cx: &Cx, what: &What, r: Rect, dirty: u32, spring: Option<Spring>) -> Result<()> {
+    pub fn update(&mut self, cx: &Cx, what: &What, r: Rect, dirty: u32, spring: Option<Spring>, vertical: Option<Spring>) -> Result<()> {
         let key = views::key(cx.st, what);
         let mut change = views::change(&self.key, &key);
         let other = self.what != *what;
@@ -849,7 +849,7 @@ impl Surface {
         }
         self.rect = r;
         let size = if morph { cx.motion.morph_size(spring) } else { spring };
-        self.glass.morph_to(self.shape(cx, r), spring, size)
+        self.glass.morph_to(self.shape(cx, r), spring, size, vertical)
     }
     /// Colours or sizes changed: start over, without a transition.
     pub fn redo(&mut self, cx: &Cx, style: &GlassStyle) -> Result<()> {

@@ -22,6 +22,43 @@ use windows::Win32::System::WinRT::Composition::ICompositorDesktopInterop;
 use windows::UI::Composition::Desktop::DesktopWindowTarget;
 use windows::UI::Composition::*;
 
+/// Limit the spring analytically for both edges. Coordinates are physical pixels.
+fn vertical_spring(motion: Motion, from: Rect, to: Rect, top: f32, bottom: f32) -> Option<smooth_motion::Spring> {
+    let base = motion.morph(true)?;
+    if motion.style == smooth_motion::Style::Calm { return Some(base); }
+    let mut ratio = 0.045_f32;
+    for (travel, gap) in [(from.y - to.y, to.y - top), (to.bottom() - from.bottom(), bottom - to.bottom())] {
+        if travel > 0.0 {
+            ratio = ratio.min((gap - 3.0).clamp(0.0, 8.0) / travel);
+        }
+    }
+    if ratio < 0.0001 { return Some(base); }
+    let log = -ratio.ln();
+    Some(smooth_motion::Spring::new(base.omega * 1.3, log / log.hypot(std::f32::consts::PI)))
+}
+
+#[test]
+fn vertical_rebound_clears_both_rows() {
+    for speed in [smooth_motion::Speed::Relaxed, smooth_motion::Speed::Normal, smooth_motion::Speed::Snappy] {
+        let motion = Motion { speed, ..Default::default() };
+        let a = rect(0.0, 60.0, 400.0, 430.0);
+        let b = rect(0.0, 750.0, 200.0, 180.0);
+        for (from, to) in [(a,b), (b,a)] {
+            let spring = vertical_spring(motion, from, to, 50.0, 940.0).unwrap();
+            let mut peak = 0.0_f32;
+            for step in 0..1000 {
+                let t = step as f32 / 1000.0;
+                let y = spring.sample(from.y, 0.0, to.y, t).0;
+                let h = spring.sample(from.h, 0.0, to.h, t).0;
+                assert!(y >= 52.99 && y + h <= 937.01);
+                peak = peak.max((to.y - y).max(y + h - to.bottom()));
+            }
+            assert!(peak > 5.0);
+        }
+        assert_eq!(vertical_spring(motion, a, b, 50.0, 932.0).unwrap().overshoot(), 0.0);
+    }
+}
+
 // Match Glass::pin: the page keeps its final dimensions while the glass morphs.
 // DWM is outside the glass clip, so wait until the entire slot is inside it.
 fn pinned_preview(live: Rect, target: Rect, anchor: (f32, f32), slot: Rect) -> Option<Rect> {
@@ -388,7 +425,7 @@ impl Overlay {
                         None if r.w <= s.rect.w && r.h <= s.rect.h => motion.retreat(),
                         _ => motion.panel(),
                     };
-                    s.update(&cx, &what, *r, dirty, spring)?;
+                    s.update(&cx, &what, *r, dirty, spring, None)?;
                     if held {
                         s.glass.lift(0.0, motion.feedback())?;
                         // Panels lie above the other islands.
@@ -559,7 +596,17 @@ impl Overlay {
                     } else {
                         motion.panel()
                     };
-                    s.update(&cx, &p.what, r, dirty, spring)?;
+                    let vertical = if changed_edge && anchor_island(&p.what).is_some() && anchor_island(&s.what).is_some() {
+                        let mut top = 0.0_f32;
+                        let mut bottom = cx.ctx.h * self.scale;
+                        for (island, bounds) in &places {
+                            let row = px(*bounds, self.scale);
+                            if st.cfg.bar.edge_of(*island) == Edge::Top { top = top.max(row.bottom()); }
+                            else { bottom = bottom.min(row.y); }
+                        }
+                        vertical_spring(motion, s.glass.shape(Instant::now()).rect, px(r, self.scale), top, bottom)
+                    } else { None };
+                    s.update(&cx, &p.what, r, dirty, spring, vertical)?;
                 }
                 (None, Some(p)) => {
                     let r = rect_of(&p);
@@ -635,7 +682,7 @@ impl Overlay {
         let size = (self.m.w as f32, self.m.h as f32);
         let card = cargo.and_then(|c| Some((What::Carried(c.win), self.card(c)?)));
         match (self.cargo.as_mut(), &card) {
-            (Some(s), Some((what, r))) => s.update(&cx, what, *r, dirty, None)?,
+            (Some(s), Some((what, r))) => s.update(&cx, what, *r, dirty, None, None)?,
             (None, Some((what, r))) => {
                 // At once: it takes the place of what the pointer was on.
                 let s = Surface::new(&cx, &self.style, size, what, *r, (0.0, 0.0))?;
