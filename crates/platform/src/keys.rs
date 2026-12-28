@@ -191,8 +191,11 @@ impl Machine {
             let space = self.win && !self.alt && v == VK_SPACE;
             let shift = self.alt && !self.win && matches!(v, VK_LSHIFT | VK_RSHIFT | VK_SHIFT);
             if down && (space || shift) {
+                // Windows saw Win down but will never see Space. Disarm Start
+                // immediately, before a fast Win release can reach Explorer.
+                let mask = space && !was && !self.kept;
                 if space { self.kept = true; } else { self.alt_kept = true; }
-                return Verdict { swallow: true, mask: false, key: (!was).then_some(Key::CycleLayout(space)) };
+                return Verdict { swallow: true, mask, key: (!was).then_some(Key::CycleLayout(space)) };
             }
         }
         match v {
@@ -410,6 +413,29 @@ mod tests {
             assert!(native.iter().all(|v| !v.swallow && v.key.is_none()));
         }
     }
+    #[test]
+    fn rapid_layout_cycles_disarm_start_before_win_release() {
+        for win in [LWIN, VK_RWIN.0] {
+            for on in [ALL, On { win: false, ..ALL }] {
+                let mut m = Machine::default();
+                m.step(win, true, &on);
+                for i in 0..24 {
+                    let press = m.step(VK_SPACE.0, true, &on);
+                    assert!(press.swallow);
+                    assert_eq!(press.mask, i == 0);
+                    assert_eq!(press.key, Some(Key::CycleLayout(true)));
+                    let repeat = m.step(VK_SPACE.0, true, &on);
+                    assert!(repeat.swallow && repeat.key.is_none() && !repeat.mask);
+                    if i == 23 {
+                        assert!(m.step(win, false, &on).key.is_none());
+                    }
+                    assert!(m.step(VK_SPACE.0, false, &on).swallow);
+                }
+                assert_eq!(m.step(VK_SPACE.0, true, &on), Verdict::default());
+            }
+        }
+    }
+
     #[test]
     fn win_alone_opens_start_and_hides_it_from_windows() {
         let v = run(&mut Machine::default(), &ALL, &[(LWIN, true), (LWIN, true), (LWIN, false)]);
