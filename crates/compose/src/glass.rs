@@ -375,6 +375,26 @@ impl Glass {
         fade(&self.root, Some(0.0), 1.0, time, Duration::ZERO)?;
         zoom(&self.root, Some(initial), 1.0, time)
     }
+    pub fn panel_fade(&self, opening: bool, dy: f32, time: Duration) -> Result<()> {
+        if opening {
+            self.show()?;
+        } else if time.is_zero() || !self.visible() {
+            return self.hide();
+        } else {
+            self.visible.set(false);
+            self.fade_until.set(Some(Instant::now() + time));
+        }
+        if time.is_zero() { return Ok(()); }
+        if dy != 0.0 {
+            let c = self.root.Compositor()?;
+            let a = c.CreateScalarKeyFrameAnimation()?;
+            if opening { a.InsertKeyFrame(0.0, dy)?; }
+            a.InsertKeyFrameWithEasingFunction(1.0, if opening { 0.0 } else { dy }, &ease(&c)?)?;
+            a.SetDuration(span(time))?;
+            self.root.StartAnimation(h!("Offset.Y"), &a)?;
+        }
+        fade(&self.root, opening.then_some(0.0), if opening { 1.0 } else { 0.0 }, time, Duration::ZERO)
+    }
     pub fn pop_out(&self, time: Duration) -> Result<()> {
         self.shrink(None, time)
     }

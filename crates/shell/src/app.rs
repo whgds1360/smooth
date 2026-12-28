@@ -1730,6 +1730,7 @@ impl App {
         }
         let fresh = self.panel() != Some(&what);
         let was = std::mem::take(&mut self.soft);
+        self.shown.panel_click = None;
         self.shown.panel = Some(Panel { what: what.clone(), monitor, from: from.unwrap_or(rect(0.0, 0.0, 0.0, 0.0)) });
         self.passing = None;
         self.shown.tip = None;
@@ -1782,6 +1783,7 @@ impl App {
 
     /// Open by pointing: no keyboard, and it leaves with the pointer.
     pub fn open_soft(&mut self, what: What, monitor: isize, from: Rect) {
+        self.shown.panel_click = None;
         self.shown.panel = Some(Panel { what, monitor, from });
         self.shown.tip = None;
         self.soft = true;

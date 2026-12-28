@@ -153,6 +153,7 @@ impl Side {
 
 #[derive(Default, Clone)]
 pub struct Shown {
+    pub panel_click: Option<(f32, f32)>,
     pub settings_pos: Option<(f32, f32)>,
     pub panel: Option<Panel>,
     pub menu: Option<Panel>,
@@ -522,6 +523,19 @@ impl Overlay {
             })?;
             Some((bar.rect.x + spot.r.cx(), bar.rect.y + spot.r.cy()))
         };
+        use smooth_core::config::PopupMotion as P;
+        let mode = |what: &What| if anchor_island(what).is_some() || matches!(what, What::Menu(_)) {
+            st.cfg.look.popup_motion
+        } else { P::Click };
+        let slide = |r: Rect| if r.cy() < cx.ctx.h / 2.0 { -22.0 * self.scale } else { 22.0 * self.scale };
+        let pivot = |what: &What, r: Rect| {
+            let point = origin(what);
+            match mode(what) {
+                P::Center => Some((r.cx(), if r.cy() < cx.ctx.h / 2.0 { r.y } else { r.bottom() })),
+                P::Click if !matches!(what, What::Menu(_)) => point.and_then(|p| shown.panel_click.or(Some(p))),
+                _ => point,
+            }
+        };
         let slots = [(&mut self.pop, floating(&panel, false), edge_anchor(&panel)), (&mut self.sheet, floating(&panel, true), (0.5, 0.5)), (&mut self.menu, menu, (0.0, 0.0)), (&mut self.tip, tip.clone(), edge_anchor(&tip))];
         for (slot, want, anchor) in slots {
             match (slot.as_mut(), want) {
@@ -556,11 +570,15 @@ impl Overlay {
                         _ => (source(&p).cx(), if anchor.1 == 1.0 { r.bottom() } else { r.y }),
                     };
                     let time = if p.what == What::Switcher { motion.popover().mul_f32(0.6) } else { motion.popover() };
+                    let time = if mode(&p.what) == P::Instant { Duration::ZERO } else { time };
                     if matches!(p.what, What::Windows(_)) {
-                        self.preview_ready = Instant::now() + time.mul_f32(if origin(&p.what).is_some() { 1.6 } else { 1.0 });
+                        let grow = matches!(mode(&p.what), P::Center | P::Click) && pivot(&p.what, r).is_some();
+                        self.preview_ready = Instant::now() + time.mul_f32(if grow { 1.6 } else { 1.0 });
                         self.preview_fade = motion.content_in().mul_f32(0.5);
                     }
-                    if let Some((x, y)) = origin(&p.what) {
+                    if matches!(mode(&p.what), P::Slide | P::Fade | P::Instant) {
+                        s.glass.panel_fade(true, if mode(&p.what) == P::Slide { slide(r) } else { 0.0 }, time)?;
+                    } else if let Some((x, y)) = pivot(&p.what, r) {
                         s.glass.expand_from((x * self.scale, y * self.scale), time.mul_f32(1.6), 0.04)?;
                     } else {
                         s.glass.pop_in((at.0 * self.scale, at.1 * self.scale), time)?;
@@ -573,7 +591,10 @@ impl Overlay {
                         self.thumbs.clear();
                         self.thumbs_at = None;
                     }
-                    if let Some((x, y)) = origin(&s.what) {
+                    if matches!(mode(&s.what), P::Slide | P::Fade | P::Instant) {
+                        let time = if mode(&s.what) == P::Instant { Duration::ZERO } else { motion.popover() };
+                        s.glass.panel_fade(false, if mode(&s.what) == P::Slide { slide(s.rect) } else { 0.0 }, time)?;
+                    } else if let Some((x, y)) = pivot(&s.what, s.rect) {
                         s.glass.shrink(Some((x * self.scale, y * self.scale)), motion.popover().mul_f32(1.3))?;
                     } else if matches!(s.what, What::Windows(_)) {
                         s.glass.fade_in_place(motion.popover())?;
@@ -814,9 +835,13 @@ impl Overlay {
     /// `from`, a place along the bar, or ends there. Returns how long the last one is on its way.
     fn carry(&self, st: &State, motion: Motion, from: Option<f32>, which: impl Fn(Island) -> Option<bool>) -> Duration {
         let cx = Cx { gfx: &self.gfx, st, motion, ctx: self.ctx, scale: self.scale, lens: &self.lens };
-        let x = from.unwrap_or(self.ctx.w / 2.0);
+        use smooth_core::config::IslandMotion as I;
+        let mode = st.cfg.look.island_motion;
+        let motion = Motion { reduced: motion.reduced || mode == I::Instant, ..motion };
+        let together = matches!(mode, I::Together | I::Instant);
+        let x = if mode == I::Cursor { from } else { None }.unwrap_or(self.ctx.w / 2.0);
         // The pill alone comes out from below itself.
-        let far = |r: Rect| if self.alone { 0.0 } else { (r.x - x).max(x - r.right()).max(0.0) };
+        let far = |r: Rect| if self.alone || together { 0.0 } else { (r.x - x).max(x - r.right()).max(0.0) };
         let list: Vec<_> = self.bar.iter().filter_map(|(i, s)| Some((*i, s, &self.carriers.iter().find(|c| c.0 == *i)?.1, which(*i)?))).collect();
         let (first, last) = list.iter().map(|l| far(l.1.rect)).fold((f32::MAX, 0.0f32), |a, f| (a.0.min(f), a.1.max(f)));
         let mut longest = Duration::ZERO;
@@ -824,20 +849,20 @@ impl Overlay {
             let dy = if st.cfg.bar.edge_of(i) == Edge::Bottom { 76.0 } else { -76.0 } * self.scale;
             let f = far(s.rect);
             // Gathered under the pointer, from where they spread out.
-            let pull = if self.alone { 0.0 } else { ((x - s.rect.cx()) * 0.24).clamp(-150.0, 150.0) * self.scale };
+            let pull = if self.alone || mode != I::Cursor { 0.0 } else { ((x - s.rect.cx()) * 0.24).clamp(-150.0, 150.0) * self.scale };
             let _ = if on {
                 let after = motion.wave(f - first);
-                if i == Island::Apps {
+                if i == Island::Apps && !together {
                     let _ = s.page.emerge(&cx, x - s.rect.x, after);
                 }
                 // What grows from less swings further, so the place of the pointer stands out.
                 let near = (1.0 - f / 600.0).max(0.0);
-                c.enter(Away { x: pull, y: dy, scale: 0.66 - 0.36 * near }, motion.emerge(near), after, motion.content_out())
+                c.enter(Away { x: pull, y: dy, scale: if together { 1.0 } else { 0.66 - 0.36 * near } }, motion.emerge(near), after, motion.content_out())
             } else {
                 // The furthest go first, the last one is where the pointer was.
                 let after = motion.wave((last - f) * 0.4);
                 longest = longest.max(after);
-                c.leave(Away { x: pull * 0.6, y: dy, scale: 0.72 }, motion.sink(), after, motion.popover())
+                c.leave(Away { x: pull * 0.6, y: dy, scale: if together { 1.0 } else { 0.72 } }, motion.sink(), after, motion.popover())
             };
         }
         longest + motion.popover()

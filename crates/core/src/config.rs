@@ -80,6 +80,8 @@ choice!(
 choice!(Glass { Live, Wallpaper, Solid });
 choice!(Theme { Dark, Light, Auto });
 choice!(MotionStyle { Springy, Calm });
+choice!(IslandMotion { Cursor, Together, Center, Instant });
+choice!(PopupMotion { Click, Center, Slide, Fade, Instant });
 choice!(MotionSpeed { Normal, Relaxed, Snappy });
 choice!(Clock { Auto, H24, H12 });
 choice!(Units { Celsius, Fahrenheit });
@@ -216,6 +218,8 @@ pub struct Look {
     pub accent: String,
     pub font: String,
     pub style: MotionStyle,
+    pub island_motion: IslandMotion,
+    pub popup_motion: PopupMotion,
     pub speed: MotionSpeed,
     pub accent_selection: bool,
     pub accent_explorer: bool,
@@ -371,6 +375,8 @@ impl Default for Look {
             accent: String::new(),
             font: String::new(),
             style: MotionStyle::Springy,
+            island_motion: IslandMotion::Cursor,
+            popup_motion: PopupMotion::Click,
             speed: MotionSpeed::Normal,
             accent_selection: false,
             accent_explorer: false,
@@ -690,6 +696,8 @@ mod tests {
         c.bar.tray_size = Size::Large;
         c.general.size = Size::Percent(107);
         c.general.slider_percent = false;
+        c.look.island_motion = IslandMotion::Together;
+        c.look.popup_motion = PopupMotion::Slide;
         c.general.layout_switcher = false;
         c.general.window_previews = false;
         c.bar.show_language = false;

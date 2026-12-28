@@ -552,3 +552,22 @@ Show microphone = Pokaż mikrofon
 Separate microphone button = Osobny przycisk mikrofonu
 
 Clear search = Wyczyść wyszukiwanie
+
+Island appearance = Pojawianie się wysp
+Panel opening = Otwieranie paneli
+From cursor = Od kursora
+Together = Jednocześnie
+From center = Od środka
+No animation = Bez animacji
+From click = Od kliknięcia
+Slide in = Wysuwanie
+Fade in = Przenikanie
+Islands appear first near the pointer. = Najpierw pojawiają się wyspy obok kursora.
+All islands slide vertically at once. = Wszystkie wyspy wysuwają się jednocześnie w pionie.
+The middle islands appear first, then the outer ones. = Najpierw pojawiają się środkowe wyspy, potem boczne.
+Islands appear and disappear instantly. = Wyspy pojawiają się i znikają natychmiast.
+Panels expand from where you click. = Panel rozwija się od miejsca kliknięcia.
+Panels expand symmetrically from the middle. = Panel rozwija się symetrycznie od środka.
+Panels slide vertically without resizing. = Panel wysuwa się pionowo bez zmiany rozmiaru.
+Only the opacity changes. = Zmienia się tylko przezroczystość panelu.
+Panels open and close instantly. = Panele otwierają się i zamykają natychmiast.

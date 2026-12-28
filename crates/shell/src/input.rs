@@ -534,7 +534,13 @@ impl App {
                 }
                 let at = At { monitor, slot, from, x, y };
                 match button {
-                    Button::Left => self.act(spot.act, at),
+                    Button::Left => {
+                        let opening = matches!(slot, Slot::Bar(_)) && matches!(spot.act, Act::Open(_) | Act::Toggle(_));
+                        self.act(spot.act, at);
+                        if opening && self.shown.panel.is_some() && self.shown.menu.is_none() {
+                            self.shown.panel_click = Some((x, y));
+                        }
+                    }
                     Button::Right => {
                         // The menu is about this one, so the card next to the results should be too.
                         if let Act::Result(i) = spot.act {

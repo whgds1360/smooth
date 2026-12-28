@@ -552,3 +552,22 @@ Show microphone = Показывать микрофон
 Separate microphone button = Отдельная кнопка микрофона
 
 Clear search = Очистить поиск
+
+Island appearance = Появление островков
+Panel opening = Открытие панелей
+From cursor = От курсора
+Together = Одновременно
+From center = От центра
+No animation = Без анимации
+From click = От нажатия
+Slide in = Выезд
+Fade in = Растворение
+Islands appear first near the pointer. = Сначала появляются островки рядом с курсором.
+All islands slide vertically at once. = Все островки выезжают одновременно по вертикали.
+The middle islands appear first, then the outer ones. = Сначала появляются центральные островки, затем боковые.
+Islands appear and disappear instantly. = Островки появляются и скрываются мгновенно.
+Panels expand from where you click. = Панель раскрывается от места нажатия.
+Panels expand symmetrically from the middle. = Панель раскрывается симметрично от центра.
+Panels slide vertically without resizing. = Панель выезжает вертикально без изменения размера.
+Only the opacity changes. = Меняется только прозрачность панели.
+Panels open and close instantly. = Панели открываются и закрываются мгновенно.

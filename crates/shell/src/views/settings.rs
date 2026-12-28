@@ -166,6 +166,21 @@ impl List<'_, '_, '_> {
             self.ui.slider(rect(q.right() - 290.0, q.cy() - 15.0, 290.0, 30.0), size.position(), None, label, slide);
         }
     }
+    fn motion_pick(&mut self, title: &str, hint: &str, items: &[Pick]) {
+        let h = self.ui.p.shared().measure(hint, 12.5, 400, Some(self.a.w - ROW_PAD * 2.0)).1;
+        let r = self.a.cut_top(93.0 + h).inset(0.0, 3.0);
+        if self.dry { return; }
+        self.ui.p.fill(r, ROW_RADIUS, self.ui.c.card);
+        let mut a = r.inset(ROW_PAD, 8.0);
+        self.ui.text(title, a.cut_top(23.0), 13.5, 600, self.ui.c.text);
+        a.cut_top(4.0);
+        let values: Vec<_> = items.iter().map(|(label,on,f)| (label.to_string(), *on, Act::Set(f.clone()))).collect();
+        let start = self.ui.out.spots.len();
+        self.ui.segments(a.cut_top(36.0), &values);
+        for spot in &mut self.ui.out.spots[start..] { spot.detail = title.into(); }
+        a.cut_top(6.0);
+        self.ui.para(hint, a, 12.5, self.ui.c.dim);
+    }
     fn pick(&mut self, title: &str, sub: &str, items: &[Pick]) {
         let w = items.iter().map(|i| self.ui.p.measure(i.0, 12.5, 600)).fold(0.0, f32::max) + 26.0;
         let w = (w * items.len() as f32).min((self.a.w - 2.0 * ROW_PAD) * 0.62);
@@ -342,6 +357,23 @@ fn rows(l: &mut List, p: Page) {
             l.section(tr("Motion"));
             l.pick(tr("Character"), "", picks!(cfg.look.style, look.style; tr("Springy") => MotionStyle::Springy, tr("Calm") => MotionStyle::Calm));
             l.pick(tr("Speed"), "", picks!(cfg.look.speed, look.speed; tr("Relaxed") => MotionSpeed::Relaxed, tr("Normal") => MotionSpeed::Normal, tr("Snappy") => MotionSpeed::Snappy));
+            use IslandMotion as I;
+            use PopupMotion as P;
+            l.motion_pick(tr("Island appearance"), tr(match cfg.look.island_motion {
+                I::Cursor => "Islands appear first near the pointer.",
+                I::Together => "All islands slide vertically at once.",
+                I::Center => "The middle islands appear first, then the outer ones.",
+                I::Instant => "Islands appear and disappear instantly.",
+            }), picks!(cfg.look.island_motion, look.island_motion;
+                tr("From cursor") => I::Cursor, tr("Together") => I::Together, tr("From center") => I::Center, tr("No animation") => I::Instant));
+            l.motion_pick(tr("Panel opening"), tr(match cfg.look.popup_motion {
+                P::Click => "Panels expand from where you click.",
+                P::Center => "Panels expand symmetrically from the middle.",
+                P::Slide => "Panels slide vertically without resizing.",
+                P::Fade => "Only the opacity changes.",
+                P::Instant => "Panels open and close instantly.",
+            }), picks!(cfg.look.popup_motion, look.popup_motion;
+                tr("From click") => P::Click, tr("From center") => P::Center, tr("Slide in") => P::Slide, tr("Fade in") => P::Fade, tr("No animation") => P::Instant));
             if !st.look.animations {
                 l.note(tr("Animation effects are switched off in Windows, so everything appears at once here too."));
             }
