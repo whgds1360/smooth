@@ -1,5 +1,5 @@
 //! Clock panel: music, timer, things kept, the day.
-use super::bar::{greeting, music_color};
+use super::bar::{greeting, music_color, percent};
 use crate::state::*;
 use crate::ui::*;
 use smooth_compose::Align;
@@ -219,8 +219,13 @@ fn media(ui: &mut Ui, r: Rect) {
     let mut keys = a.cut_bottom(32.0);
     let now = t.now();
     if st.music_volume {
-        let line = rect(a.x, a.cy() - 10.0, a.w, 20.0);
+        let mut line = rect(a.x, a.cy() - 10.0, a.w, 20.0);
         if session.is_some() {
+            if st.cfg.general.slider_percent {
+                let label = line.cut_right(42.0);
+                line.cut_right(10.0);
+                ui.right(&percent(volume), label, 12.5, 600, c.text);
+            }
             let bar = line.center(line.w, 4.0);
             ui.p.fill(bar, 2.0, c.track);
             let x = bar.w * volume.clamp(0.0, 1.0);

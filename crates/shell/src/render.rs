@@ -41,6 +41,13 @@ pub fn run(args: &[String]) -> Result<()> {
         let mut st = demo(!has("light"), val("wall"), val("accent").and_then(Color::parse));
         st.cfg.bar.show_date = !has("no-date");
         st.cfg.general.slider_percent = !has("no-percent");
+        if has("music-volume") {
+            st.music_volume = true;
+            if let Some(session) = st.sound.sessions.first_mut() {
+                session.exe = "msedge.exe".into();
+                session.volume = 1.0;
+            }
+        }
         st.drafts.insert(Field::GridColumns, TextBox::new(&st.cfg.bar.grid_columns.to_string()));
         st.drafts.insert(Field::GridRows, TextBox::new(&st.cfg.bar.grid_rows.to_string()));
         st.drafts.insert(Field::TrayColumns, TextBox::new(&st.cfg.bar.tray_columns.to_string()));
