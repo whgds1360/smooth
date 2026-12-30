@@ -747,19 +747,29 @@ impl App {
         let (dy, loose) = magnetic_pull(edge, y - start, loose);
         self.grab = Grab::Island(i, start, loose);
         self.shown.held = Some((i, x, dy, self.screens[n].m.id));
+        let screen = &self.screens[n];
+        self.shown.magnet = guide_edge(y, screen.ctx.h, loose)
+            .map(|edge| (edge, self.drop_group(n, i, x, edge)));
         self.dirty |= topic::VIEW;
         if !loose { self.align_island(n, i, x, edge); }
     }
 
-    fn align_island(&mut self, n: usize, i: Island, x: f32, edge: Edge) {
+    fn drop_group(&self, n: usize, i: Island, x: f32, edge: Edge) -> BarAlign {
         let screen = &self.screens[n];
         let bar = &self.st.cfg.bar;
         let current = bar.align(i);
         let same_row = || screen.bar.iter().filter(|b| b.0 != i && bar.edge_of(b.0) == edge);
         // Keep a packed group reorderable even when it extends past a zone boundary.
         let over = same_row().find(|b| x >= b.1.rect.x && x < b.1.rect.right()).map(|b| bar.align(b.0));
-        let target = magnetic_group(x, screen.ctx.w, current, over);
-        let mut group: Vec<_> = same_row().filter(|b| bar.align(b.0) == target).collect();
+        magnetic_group(x, screen.ctx.w, current, over)
+    }
+
+    fn align_island(&mut self, n: usize, i: Island, x: f32, edge: Edge) {
+        let target = self.drop_group(n, i, x, edge);
+        let bar = &self.st.cfg.bar;
+        let current = bar.align(i);
+        let mut group: Vec<_> = self.screens[n].bar.iter()
+            .filter(|b| b.0 != i && bar.edge_of(b.0) == edge && bar.align(b.0) == target).collect();
         group.sort_by(|a, b| a.1.rect.x.total_cmp(&b.1.rect.x));
         let mut order = bar.order.clone();
         if !group.is_empty() {
@@ -1460,6 +1470,24 @@ mod tests {
     }
 }
 
+
+fn guide_edge(y: f32, height: f32, loose: bool) -> Option<Edge> {
+    let band = (height * 0.22).min(160.0);
+    if !loose { None }
+    else if y <= band { Some(Edge::Top) }
+    else if y >= height - band { Some(Edge::Bottom) }
+    else { None }
+}
+
+#[test]
+fn magnetic_guides_only_appear_near_an_edge_after_detaching() {
+    for height in [480.0, 1080.0, 2160.0] {
+        assert_eq!(guide_edge(10.0, height, false), None);
+        assert_eq!(guide_edge(90.0, height, true), Some(Edge::Top));
+        assert_eq!(guide_edge(height / 2.0, height, true), None);
+        assert_eq!(guide_edge(height - 90.0, height, true), Some(Edge::Bottom));
+    }
+}
 
 fn magnetic_group(x: f32, width: f32, current: BarAlign, over: Option<BarAlign>) -> BarAlign {
     use BarAlign::*;

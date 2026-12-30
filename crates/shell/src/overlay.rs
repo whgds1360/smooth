@@ -9,7 +9,7 @@ use crate::win;
 use smooth_compose::parts::{Frame, Lens};
 use smooth_compose::play::{Away, Carrier, Held, Touch};
 use smooth_compose::{Backdrop, Bitmap, Gfx, GlassStyle, Layer, Thumbs};
-use smooth_core::config::{Edge, Island};
+use smooth_core::config::{BarAlign, Edge, Island};
 use smooth_core::{rect, Rect};
 use smooth_motion::Motion;
 use smooth_platform::taskbar::Strip;
@@ -211,6 +211,7 @@ pub struct Shown {
     pub picker: Option<Panel>,
     /// An island under the pointer while it is being dragged, and the pointer's place.
     pub held: Option<(Island, f32, f32, isize)>,
+    pub magnet: Option<(Edge, BarAlign)>,
     pub cargo: Option<Cargo>,
 }
 
@@ -233,6 +234,8 @@ pub struct Overlay {
     _target: DesktopWindowTarget,
     /// The islands, and what opens above them.
     bars: ContainerVisual,
+    guides: ContainerVisual,
+    outlines: Vec<Frame>,
     panels: ContainerVisual,
     touch: Touch,
     style: GlassStyle,
@@ -295,6 +298,8 @@ impl Overlay {
         let touch = Touch::new(gfx, (620.0 * scale, 150.0 * scale), glow.alpha(0.55))?;
         root.Children()?.InsertAtTop(&touch.visual)?;
         root.Children()?.InsertAtTop(&bars)?;
+        let guides = c.CreateContainerVisual()?;
+        root.Children()?.InsertAtTop(&guides)?;
         root.Children()?.InsertAtTop(&panels)?;
         let o = Overlay {
             ctx: Ctx { apps: 0, monitor: m.id, w: m.w as f32 / scale, h: m.h as f32 / scale },
@@ -305,6 +310,8 @@ impl Overlay {
             gfx: gfx.clone(),
             _target: target,
             bars,
+            guides,
+            outlines: Vec::new(),
             panels,
             touch,
             style: GlassStyle::new(gfx, Backdrop::Solid, scale, Self::shadow(st))?,
@@ -407,9 +414,45 @@ impl Overlay {
     }
 
     /// Bring everything on this screen in line with the state.
+    fn snap_guides(&mut self, st: &State, motion: Motion, target: Option<(Edge, BarAlign, f32)>) -> Result<()> {
+        let time = motion.content_in();
+        let Some((edge, active, width)) = target else {
+            for frame in &self.outlines { frame.hide(time)?; }
+            return Ok(());
+        };
+        let k = self.scale;
+        let area = (self.m.w as f32, self.m.h as f32);
+        let margin = layout::MARGIN;
+        let w = width.max(76.0).min((self.ctx.w - 4.0 * margin) / 3.0);
+        let h = views::bar::PILL_H;
+        let y = if edge == Edge::Top { margin } else { self.ctx.h - margin - h };
+        // Three quiet outlines and a stronger outline for the actual drop group.
+        for (index, group) in [BarAlign::Left, BarAlign::Center, BarAlign::Right, active].into_iter().enumerate() {
+            let selected = index == 3;
+            let x = match group {
+                BarAlign::Left => margin,
+                BarAlign::Right => self.ctx.w - margin - w,
+                _ => (self.ctx.w - w) * 0.5,
+            };
+            if self.outlines.len() == index {
+                let col = st.pal.accent.alpha(if selected { 0.95 } else { 0.45 });
+                let frame = Frame::new(&self.gfx, area, if selected { 2.5 * k } else { 1.5 * k }, col)?;
+                self.guides.Children()?.InsertAtTop(&frame.visual)?;
+                self.outlines.push(frame);
+            }
+            let frame = &self.outlines[index];
+            if frame.at().is_none() {
+                frame.color(&self.gfx, st.pal.accent.alpha(if selected { 0.95 } else { 0.45 }))?;
+            }
+            frame.go(px(rect(x, y, w, h), k), h * k * 0.5, None, time)?;
+        }
+        Ok(())
+    }
+
     pub fn refresh(&mut self, st: &State, motion: Motion, shown: &Shown, dirty: u32) -> Result<()> {
         let sh = self.gfx.shared.clone();
-        let mine = |p: &Option<Panel>| p.clone().filter(|p| p.monitor == self.m.id);
+        let monitor = self.m.id;
+        let mine = |p: &Option<Panel>| p.clone().filter(|p| p.monitor == monitor);
         let (panel, menu, tip) = (mine(&shown.panel), mine(&shown.menu), mine(&shown.picker).or_else(|| mine(&shown.tip)));
         let mut places = layout::islands(st, &sh, &mut self.ctx, None);
         if self.alone {
@@ -418,6 +461,12 @@ impl Overlay {
             }
         }
         let dragging = shown.held.filter(|h| h.3 == self.m.id);
+        let target = dragging.and_then(|(i, ..)| {
+            let (edge, active) = shown.magnet?;
+            let width = places.iter().find(|p| p.0 == i)?.1.w;
+            Some((edge, active, width))
+        });
+        self.snap_guides(st, motion, target)?;
         if let Some((i, x, dy, _)) = dragging {
             if let Some(p) = places.iter_mut().find(|p| p.0 == i) {
                 // Pull toward the actual slot, including neighbours and edge margins.
