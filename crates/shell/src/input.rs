@@ -18,6 +18,15 @@ use std::sync::atomic::Ordering::Relaxed;
 use std::time::{Duration, Instant};
 use windows::Win32::UI::Input::KeyboardAndMouse::*;
 
+#[derive(Clone, Copy)]
+pub struct IslandDrag {
+    island: Island,
+    start_y: f32,
+    offset: f32,
+    pivot: f32,
+    loose: bool,
+}
+
 /// What the held mouse button is doing. Screens are given by their input window.
 pub enum Grab {
     None,
@@ -39,7 +48,7 @@ pub enum Grab {
     Settings(f32, f32),
     /// An app being moved along the bar.
     App(String, isize),
-    Island(Island, f32, bool),
+    Island(IslandDrag),
     Row(Island),
     Group,
     Pin(isize),
@@ -169,12 +178,14 @@ impl App {
                         self.drag_app(n, x);
                     }
                     (Slot::Bar(i), None) if far > ISLAND_DRAG && self.shown.panel.is_none() => {
-                        let (i, start) = (*i, *py);
+                        let i = *i;
+                        let center = self.screens[n].surface(Slot::Bar(i)).map_or(*px, |s| s.rect.cx());
+                        let drag = IslandDrag { island: i, start_y: *py, offset: center - *px, pivot: center, loose: false };
                         let place = *place;
                         self.hide_tip();
                         self.squeeze(n, Slot::Bar(i), false);
                         self.feel(n, Slot::Bar(i), place, None);
-                        self.drag_island(n, i, x, y, start, false);
+                        self.drag_island(n, x, y, drag);
                         self.aside();
                     }
                     (Slot::Pop, None) if far > WINDOW_DRAG && matches!(self.panel(), Some(What::Windows(_))) => {
@@ -224,8 +235,8 @@ impl App {
             }
             Grab::Pin(_) => self.preview_pin(n, x, y),
             Grab::App(..) => self.drag_app(n, x),
-            Grab::Island(i, start, loose) => {
-                self.drag_island(n, *i, x, y, *start, *loose);
+            Grab::Island(drag) => {
+                self.drag_island(n, x, y, *drag);
             }
             Grab::Window => {}
         }
@@ -606,11 +617,11 @@ impl App {
                 }
             }
             Grab::App(id, _) => self.drop_app(n, &id),
-            Grab::Island(i, _, loose) => {
+            Grab::Island(drag) => {
                 self.shown.held = None;
-                if loose {
+                if drag.loose {
                     let edge = if y < self.screens[n].ctx.h * 0.5 { Edge::Top } else { Edge::Bottom };
-                    self.align_island(n, i, x, edge);
+                    self.align_island(n, drag.island, x + drag.offset, edge, 0.0);
                 }
                 self.aside();
                 self.dirty |= topic::VIEW;
@@ -742,16 +753,20 @@ impl App {
             self.set(|c| c.bar.pins = Some(pins));
         }
     }
-    fn drag_island(&mut self, n: usize, i: Island, x: f32, y: f32, start: f32, loose: bool) {
+    fn drag_island(&mut self, n: usize, x: f32, y: f32, mut drag: IslandDrag) {
+        let i = drag.island;
+        let x = x + drag.offset;
         let edge = self.st.cfg.bar.edge_of(i);
-        let (dy, loose) = magnetic_pull(edge, y - start, loose);
-        self.grab = Grab::Island(i, start, loose);
+        let (dy, loose) = magnetic_pull(edge, y - drag.start_y, drag.loose);
+        drag.loose = loose;
+        let direction = reorder_direction(&mut drag.pivot, x);
+        self.grab = Grab::Island(drag);
         self.shown.held = Some((i, x, dy, self.screens[n].m.id));
         let screen = &self.screens[n];
         self.shown.magnet = guide_edge(y, screen.ctx.h, loose)
             .map(|edge| (edge, self.drop_group(n, i, x, edge)));
         self.dirty |= topic::VIEW;
-        if !loose { self.align_island(n, i, x, edge); }
+        if !loose && direction != 0.0 { self.align_island(n, i, x, edge, direction); }
     }
 
     fn drop_group(&self, n: usize, i: Island, x: f32, edge: Edge) -> BarAlign {
@@ -764,7 +779,7 @@ impl App {
         magnetic_group(x, screen.ctx.w, current, over)
     }
 
-    fn align_island(&mut self, n: usize, i: Island, x: f32, edge: Edge) {
+    fn align_island(&mut self, n: usize, i: Island, x: f32, edge: Edge, direction: f32) {
         let target = self.drop_group(n, i, x, edge);
         let bar = &self.st.cfg.bar;
         let current = bar.align(i);
@@ -773,8 +788,19 @@ impl App {
         group.sort_by(|a, b| a.1.rect.x.total_cmp(&b.1.rect.x));
         let mut order = bar.order.clone();
         if !group.is_empty() {
+            let index = if direction != 0.0 && target == current {
+                let old = order.iter().position(|o| *o == i).unwrap_or(order.len());
+                let before = group.iter().filter(|b| order[..old].contains(&b.0)).count();
+                let width = self.screens[n].surface(Slot::Bar(i)).map_or(0.0, |s| s.rect.w);
+                let neighbours: Vec<_> = group.iter().map(|b| b.1.rect).collect();
+                let index = overlap_index(&neighbours, before, x, width, direction);
+                if index == before { return; }
+                index
+            } else {
+                group.partition_point(|b| b.1.rect.cx() <= x)
+            };
             order.retain(|o| *o != i);
-            let next = group.iter().find(|b| b.1.rect.cx() > x);
+            let next = group.get(index);
             let at = match next {
                 Some(b) => order.iter().position(|o| *o == b.0),
                 None => order.iter().position(|o| *o == group.last().unwrap().0).map(|p| p + 1),
@@ -1470,6 +1496,44 @@ mod tests {
     }
 }
 
+
+// A small reversal after a swap must not immediately swap the same pair back.
+fn reorder_direction(pivot: &mut f32, x: f32) -> f32 {
+    let delta = x - *pivot;
+    if delta.abs() < 8.0 { return 0.0; }
+    *pivot = x - delta.signum() * 8.0;
+    delta.signum()
+}
+
+fn overlap_index(row: &[Rect], mut index: usize, x: f32, width: f32, direction: f32) -> usize {
+    let depth = |r: Rect| (r.w.min(width) * 0.30).clamp(10.0, 26.0);
+    if direction > 0.0 {
+        while index < row.len() && x + width * 0.5 >= row[index].x + depth(row[index]) {
+            index += 1;
+        }
+    } else if direction < 0.0 {
+        while index > 0 && x - width * 0.5 <= row[index-1].right() - depth(row[index-1]) {
+            index -= 1;
+        }
+    }
+    index
+}
+
+#[test]
+fn magnetic_overlap_uses_both_edges_of_wide_islands() {
+    let apps = [rect(200.0, 8.0, 600.0, 46.0)];
+    assert_eq!(overlap_index(&apps, 0, 185.0, 60.0, 1.0), 0);
+    assert_eq!(overlap_index(&apps, 0, 190.0, 60.0, 1.0), 1);
+    assert_eq!(overlap_index(&apps, 1, 810.0, 60.0, -1.0), 0);
+    let small = [rect(800.0, 8.0, 60.0, 46.0), rect(868.0, 8.0, 60.0, 46.0)];
+    assert_eq!(overlap_index(&small, 0, 520.0, 600.0, 1.0), 1);
+    assert_eq!(overlap_index(&small, 0, 610.0, 600.0, 1.0), 2);
+    assert_eq!(overlap_index(&small, 2, 610.0, 600.0, 1.0), 2);
+    let mut pivot = 500.0;
+    assert_eq!(reorder_direction(&mut pivot, 520.0), 1.0);
+    assert_eq!(reorder_direction(&mut pivot, 517.0), 0.0);
+    assert_eq!(reorder_direction(&mut pivot, 502.0), -1.0);
+}
 
 fn guide_edge(y: f32, height: f32, loose: bool) -> Option<Edge> {
     let band = (height * 0.22).min(160.0);
