@@ -765,7 +765,7 @@ impl App {
         let screen = &self.screens[n];
         self.shown.magnet = guide_edge(y, screen.ctx.h, loose)
             .map(|edge| (edge, self.drop_group(n, i, x, edge)));
-        self.dirty |= topic::VIEW;
+        self.dirty |= topic::ISLAND_LAYOUT;
         if !loose && direction != 0.0 { self.align_island(n, i, x, edge, direction); }
     }
 
@@ -808,12 +808,19 @@ impl App {
             order.insert(at.unwrap_or(order.len()), i);
         }
         let switched = edge != bar.edge_of(i);
-        if switched || target != current || order != bar.order {
+        if switched {
             self.set(|c| {
-                if switched { c.bar.edges.insert(i, edge); }
+                c.bar.edges.insert(i, edge);
                 c.bar.order = order;
                 c.bar.alignment.insert(i, target);
             });
+        } else if target != current || order != bar.order {
+            // Same row: only permute entries. Avoid repainting every icon on each swap.
+            self.st.cfg.bar.order = order;
+            self.st.cfg.bar.alignment.insert(i, target);
+            self.unsaved.config = true;
+            self.after(Tick::Save, 400);
+            self.dirty |= topic::ISLAND_LAYOUT;
         }
     }
 

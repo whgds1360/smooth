@@ -41,6 +41,7 @@ pub mod topic {
     pub const PILL: u32 = 1 << 21;
     pub const VIEW: u32 = 1 << 22;
     pub const UPDATE: u32 = 1 << 23;
+    pub const ISLAND_LAYOUT: u32 = 1 << 24;
     pub const ALL: u32 = u32::MAX;
 }
 

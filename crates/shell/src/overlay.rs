@@ -22,6 +22,28 @@ use windows::Win32::System::WinRT::Composition::ICompositorDesktopInterop;
 use windows::UI::Composition::Desktop::DesktopWindowTarget;
 use windows::UI::Composition::*;
 
+fn dragged_left(slot: Rect, x: f32, screen_width: f32) -> f32 {
+    // A wide island spans multiple neighbours. Its changing slot must not pull
+    // the grabbed point away from the mouse while those neighbours slide past.
+    let delta = x - slot.cx();
+    let t = if slot.w >= 2.0 * slot.h { 1.0 } else {
+        ((delta.abs() - 13.0) / 46.0).clamp(0.0, 1.0)
+    };
+    (slot.x + delta * t * t * (3.0 - 2.0 * t)).clamp(0.0, (screen_width - slot.w).max(0.0))
+}
+
+#[test]
+fn wide_island_tracks_pointer_across_neighbour_swaps() {
+    for left in [200.0, 254.0, 308.0, 254.0, 200.0] {
+        let slot = rect(left, 8.0, 600.0, 46.0);
+        assert_eq!(dragged_left(slot, 529.0, 1920.0), 229.0);
+        assert_eq!(dragged_left(slot, 530.0, 1920.0), 230.0);
+        assert_eq!(dragged_left(slot, 0.0, 1920.0), 0.0);
+        assert_eq!(dragged_left(slot, 1920.0, 1920.0), 1320.0);
+    }
+    assert_eq!(dragged_left(rect(200.0, 8.0, 46.0, 46.0), 230.0, 1920.0), 200.0);
+}
+
 /// Limit the spring analytically for both edges. Coordinates are physical pixels.
 fn vertical_spring(motion: Motion, from: Rect, to: Rect, top: f32, bottom: f32, width: f32) -> Option<smooth_motion::Spring> {
     let base = motion.morph(true)?;
@@ -236,6 +258,7 @@ pub struct Overlay {
     bars: ContainerVisual,
     guides: ContainerVisual,
     outlines: Vec<Frame>,
+    raised_island: Option<Island>,
     panels: ContainerVisual,
     touch: Touch,
     style: GlassStyle,
@@ -312,6 +335,7 @@ impl Overlay {
             bars,
             guides,
             outlines: Vec::new(),
+            raised_island: None,
             panels,
             touch,
             style: GlassStyle::new(gfx, Backdrop::Solid, scale, Self::shadow(st))?,
@@ -469,12 +493,8 @@ impl Overlay {
         self.snap_guides(st, motion, target)?;
         if let Some((i, x, dy, _)) = dragging {
             if let Some(p) = places.iter_mut().find(|p| p.0 == i) {
-                // Pull toward the actual slot, including neighbours and edge margins.
                 p.1.y = (p.1.y + dy).clamp(0.0, (self.ctx.h - p.1.h).max(0.0));
-                let delta = x - p.1.cx();
-                let t = ((delta.abs() - 13.0) / 46.0).clamp(0.0, 1.0);
-                let free = delta * t * t * (3.0 - 2.0 * t);
-                p.1.x = (p.1.x + free).clamp(0.0, (self.ctx.w - p.1.w).max(0.0));
+                p.1.x = dragged_left(p.1, x, self.ctx.w);
             }
         }
         let cx = Cx { gfx: &self.gfx, st, motion, ctx: self.ctx, scale: self.scale, lens: &self.lens };
@@ -500,7 +520,7 @@ impl Overlay {
                         _ => motion.panel(),
                     };
                     s.update(&cx, &what, *r, dirty, spring, None)?;
-                    if held {
+                    if held && self.raised_island != Some(*i) {
                         s.glass.lift(0.0, motion.feedback())?;
                         // Panels lie above the other islands.
                         if let Some((_, c)) = self.carriers.iter().find(|c| c.0 == *i) {
@@ -528,6 +548,7 @@ impl Overlay {
                 }
             }
         }
+        self.raised_island = dragging.map(|h| h.0);
         for (i, s) in old {
             s.glass.pop_out(motion.popover())?;
             let c = self.carriers.iter().position(|c| c.0 == i).map(|k| self.carriers.remove(k).1);
