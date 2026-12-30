@@ -1617,7 +1617,9 @@ impl App {
                 news: pointed || shot || self.news(full),
             };
             let languages = self.shown.languages.as_ref().is_some_and(|p| p.monitor == id);
-            let side = if self.st.cfg.bar.hide != Hide::Never && (!full || scene.used || languages) {
+            let side = if self.shown.held.is_some_and(|h| h.3 == id) {
+                Side::Here
+            } else if self.st.cfg.bar.hide != Hide::Never && (!full || scene.used || languages) {
                 let bar = &self.st.cfg.bar;
                 let active = self.shown.panel.as_ref().or(self.shown.menu.as_ref()).filter(|p| p.monitor == id && scene.used).map(|p| {
                     match &p.what {
@@ -2283,13 +2285,17 @@ impl App {
             self.restyle();
             self.reserve();
         }
-        if was.bar.edge != now.bar.edge || was.bar.edges != now.bar.edges || was.bar.all_screens != now.bar.all_screens {
+        let moved = was.bar.edge != now.bar.edge || was.bar.edges != now.bar.edges;
+        if was.bar.all_screens != now.bar.all_screens || (moved && self.shown.panel.is_some()) {
             let open = self.shown.panel.clone();
             self.start_over();
             // Stay in the settings while trying things out.
             if let Some(p) = open {
                 self.open(p.what, Some(p.monitor), None);
             }
+        } else if moved {
+            // A drop only changes layout. Keep the existing composition surfaces.
+            self.look_around();
         }
         let g = |c: &Config| {
             let g = &c.general;

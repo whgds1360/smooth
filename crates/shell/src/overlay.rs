@@ -210,7 +210,7 @@ pub struct Shown {
     /// The colour preview outlives hover and the bar itself.
     pub picker: Option<Panel>,
     /// An island under the pointer while it is being dragged, and the pointer's place.
-    pub held: Option<(Island, f32)>,
+    pub held: Option<(Island, f32, f32, isize)>,
     pub cargo: Option<Cargo>,
 }
 
@@ -417,9 +417,15 @@ impl Overlay {
                 p.1.x = ((self.ctx.w - p.1.w) / 2.0).round();
             }
         }
-        if let Some((i, x)) = shown.held {
+        let dragging = shown.held.filter(|h| h.3 == self.m.id);
+        if let Some((i, x, dy, _)) = dragging {
             if let Some(p) = places.iter_mut().find(|p| p.0 == i) {
-                p.1.x = x - p.1.w / 2.0;
+                // Pull toward the actual slot, including neighbours and edge margins.
+                p.1.y = (p.1.y + dy).clamp(0.0, (self.ctx.h - p.1.h).max(0.0));
+                let delta = x - p.1.cx();
+                let t = ((delta.abs() - 13.0) / 46.0).clamp(0.0, 1.0);
+                let free = delta * t * t * (3.0 - 2.0 * t);
+                p.1.x = (p.1.x + free).clamp(0.0, (self.ctx.w - p.1.w).max(0.0));
             }
         }
         let cx = Cx { gfx: &self.gfx, st, motion, ctx: self.ctx, scale: self.scale, lens: &self.lens };
@@ -434,7 +440,10 @@ impl Overlay {
             match old.iter().position(|b| b.0 == *i) {
                 Some(k) => {
                     let (_, mut s) = old.remove(k);
-                    let held = shown.held.is_some_and(|h| h.0 == *i);
+                    if s.glass.anchor() != edge {
+                        s.glass.set_anchor(edge.0, edge.1)?;
+                    }
+                    let held = dragging.is_some_and(|h| h.0 == *i);
                     // Growing swings a little, going back does not.
                     let spring = match panel {
                         _ if held || unseen => None,

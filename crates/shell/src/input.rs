@@ -8,7 +8,7 @@ use crate::ui::Role;
 use crate::uia::Ask;
 use crate::views::topic;
 use crate::win::{self, Button, Ev};
-use smooth_core::config::{Island, StatusGroup};
+use smooth_core::config::{BarAlign, Edge, Island, StatusGroup};
 use smooth_core::edit::{Move, TextBox};
 use smooth_core::i18n::tr;
 use smooth_core::layout::{drop_index, move_item};
@@ -39,7 +39,7 @@ pub enum Grab {
     Settings(f32, f32),
     /// An app being moved along the bar.
     App(String, isize),
-    Island(Island),
+    Island(Island, f32, bool),
     Row(Island),
     Group,
     Pin(isize),
@@ -169,13 +169,13 @@ impl App {
                         self.drag_app(n, x);
                     }
                     (Slot::Bar(i), None) if far > ISLAND_DRAG && self.shown.panel.is_none() => {
-                        let i = *i;
+                        let (i, start) = (*i, *py);
                         let place = *place;
                         self.hide_tip();
                         self.squeeze(n, Slot::Bar(i), false);
                         self.feel(n, Slot::Bar(i), place, None);
-                        self.grab = Grab::Island(i);
-                        self.drag_island(n, i, x);
+                        self.drag_island(n, i, x, y, start, false);
+                        self.aside();
                     }
                     (Slot::Pop, None) if far > WINDOW_DRAG && matches!(self.panel(), Some(What::Windows(_))) => {
                         let (place, px, py) = (*place, *px, *py);
@@ -224,9 +224,8 @@ impl App {
             }
             Grab::Pin(_) => self.preview_pin(n, x, y),
             Grab::App(..) => self.drag_app(n, x),
-            Grab::Island(i) => {
-                let i = *i;
-                self.drag_island(n, i, x);
+            Grab::Island(i, start, loose) => {
+                self.drag_island(n, *i, x, y, *start, *loose);
             }
             Grab::Window => {}
         }
@@ -607,8 +606,13 @@ impl App {
                 }
             }
             Grab::App(id, _) => self.drop_app(n, &id),
-            Grab::Island(..) => {
+            Grab::Island(i, _, loose) => {
                 self.shown.held = None;
+                if loose {
+                    let edge = if y < self.screens[n].ctx.h * 0.5 { Edge::Top } else { Edge::Bottom };
+                    self.align_island(n, i, x, edge);
+                }
+                self.aside();
                 self.dirty |= topic::VIEW;
             }
             Grab::Window => self.drop_window(),
@@ -646,6 +650,7 @@ impl App {
             }
             Grab::Island(..) => {
                 self.shown.held = None;
+                self.aside();
                 self.dirty |= topic::VIEW;
             }
             Grab::Window => {
@@ -737,17 +742,42 @@ impl App {
             self.set(|c| c.bar.pins = Some(pins));
         }
     }
-    fn drag_island(&mut self, n: usize, i: Island, x: f32) {
-        self.shown.held = Some((i, x));
+    fn drag_island(&mut self, n: usize, i: Island, x: f32, y: f32, start: f32, loose: bool) {
+        let edge = self.st.cfg.bar.edge_of(i);
+        let (dy, loose) = magnetic_pull(edge, y - start, loose);
+        self.grab = Grab::Island(i, start, loose);
+        self.shown.held = Some((i, x, dy, self.screens[n].m.id));
         self.dirty |= topic::VIEW;
-        // The first island to the right of the pointer comes after it.
-        let next = self.screens[n].bar.iter().filter(|b| b.0 != i && self.st.cfg.bar.align(b.0) == self.st.cfg.bar.align(i) && b.1.rect.cx() > x).min_by(|a, b| a.1.rect.x.total_cmp(&b.1.rect.x)).map(|b| b.0);
-        let mut order = self.st.cfg.bar.order.clone();
-        order.retain(|o| *o != i);
-        let at = next.and_then(|k| order.iter().position(|o| *o == k)).unwrap_or(order.len());
-        order.insert(at, i);
-        if order != self.st.cfg.bar.order {
-            self.set(|c| c.bar.order = order);
+        if !loose { self.align_island(n, i, x, edge); }
+    }
+
+    fn align_island(&mut self, n: usize, i: Island, x: f32, edge: Edge) {
+        let screen = &self.screens[n];
+        let bar = &self.st.cfg.bar;
+        let current = bar.align(i);
+        let same_row = || screen.bar.iter().filter(|b| b.0 != i && bar.edge_of(b.0) == edge);
+        // Keep a packed group reorderable even when it extends past a zone boundary.
+        let over = same_row().find(|b| x >= b.1.rect.x && x < b.1.rect.right()).map(|b| bar.align(b.0));
+        let target = magnetic_group(x, screen.ctx.w, current, over);
+        let mut group: Vec<_> = same_row().filter(|b| bar.align(b.0) == target).collect();
+        group.sort_by(|a, b| a.1.rect.x.total_cmp(&b.1.rect.x));
+        let mut order = bar.order.clone();
+        if !group.is_empty() {
+            order.retain(|o| *o != i);
+            let next = group.iter().find(|b| b.1.rect.cx() > x);
+            let at = match next {
+                Some(b) => order.iter().position(|o| *o == b.0),
+                None => order.iter().position(|o| *o == group.last().unwrap().0).map(|p| p + 1),
+            };
+            order.insert(at.unwrap_or(order.len()), i);
+        }
+        let switched = edge != bar.edge_of(i);
+        if switched || target != current || order != bar.order {
+            self.set(|c| {
+                if switched { c.bar.edges.insert(i, edge); }
+                c.bar.order = order;
+                c.bar.alignment.insert(i, target);
+            });
         }
     }
 
@@ -1389,6 +1419,7 @@ impl App {
     }
 }
 
+
 fn first_tray<'a>(mut spots: impl Iterator<Item = (Place, &'a Act)>) -> Option<Place> {
     spots.find_map(|(p, a)| matches!(a, Act::Tray(_)).then_some(p))
 }
@@ -1403,6 +1434,7 @@ fn pointer_moved(origin: &mut Option<(i32, i32)>, at: (i32, i32)) -> bool {
         None => true,
     }
 }
+
 
 #[cfg(test)]
 mod tests {
@@ -1425,5 +1457,60 @@ mod tests {
         assert!(pointer_moved(&mut origin, (505, 300)));
         assert_eq!(origin, None);
         assert!(pointer_moved(&mut origin, (500, 300)));
+    }
+}
+
+
+fn magnetic_group(x: f32, width: f32, current: BarAlign, over: Option<BarAlign>) -> BarAlign {
+    use BarAlign::*;
+    // Near the three anchors the pointer always wins, even on crowded screens.
+    let zone = (width * 0.06).min(64.0);
+    if x <= zone { return Left; }
+    if x >= width - zone { return Right; }
+    if (x - width / 2.0).abs() <= zone { return Center; }
+    if let Some(align) = over.filter(|&a| a != Spread) { return align; }
+    let deadband = (width * 0.025).min(24.0);
+    let offset = |a| if current == a { deadband } else { -deadband };
+    if x < width * 0.25 + offset(Left) { Left }
+    else if x > width * 0.75 - offset(Right) { Right }
+    else { Center }
+}
+
+#[test]
+fn magnetic_targets_follow_the_monitor_and_keep_groups_stable() {
+    use BarAlign::*;
+    for width in [800.0, 1280.0, 1920.0, 3440.0] {
+        assert_eq!(magnetic_group(0.0, width, Center, None), Left);
+        assert_eq!(magnetic_group(width, width, Left, None), Right);
+        assert_eq!(magnetic_group(width * 0.5, width, Right, None), Center);
+        assert_eq!(magnetic_group(width * 0.25, width, Left, None), Left);
+        assert_eq!(magnetic_group(width * 0.25, width, Center, None), Center);
+        assert_eq!(magnetic_group(width * 0.8, width, Center, Some(Center)), Center);
+        assert_eq!(magnetic_group(width * 0.9, width, Spread, None), Right);
+    }
+}
+
+// Scaled layout units. Ease out the initial lag without jumping at release.
+fn magnetic_pull(edge: Edge, dy: f32, loose: bool) -> (f32, bool) {
+    let sign = if edge == Edge::Top { 1.0 } else { -1.0 };
+    let d = (dy * sign).max(0.0);
+    const DETACH: f32 = 72.0;
+    const STRETCH: f32 = 6.0;
+    let offset = if d <= DETACH { d * STRETCH / DETACH } else {
+        d - (DETACH - STRETCH) * (1.0 - (d - DETACH) / 96.0).max(0.0)
+    };
+    (offset * sign, loose || d > DETACH)
+}
+
+#[test]
+fn magnetic_resistance_at_both_edges() {
+    for (edge, sign) in [(Edge::Top, 1.0), (Edge::Bottom, -1.0)] {
+        assert_eq!(magnetic_pull(edge, -100.0 * sign, false), (0.0, false));
+        assert_eq!(magnetic_pull(edge, 36.0 * sign, false), (3.0 * sign, false));
+        assert_eq!(magnetic_pull(edge, 72.0 * sign, false), (6.0 * sign, false));
+        let (offset, loose) = magnetic_pull(edge, 72.01 * sign, false);
+        assert!(loose && (offset * sign - 6.0).abs() < 0.02);
+        assert_eq!(magnetic_pull(edge, 168.0 * sign, false), (168.0 * sign, true));
+        assert!(magnetic_pull(edge, 10.0 * sign, true).1);
     }
 }
