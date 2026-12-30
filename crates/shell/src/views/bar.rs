@@ -366,7 +366,11 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
                                 f.text(&format!("{} {}", weekday_short(day.weekday()), day.d), 13.0, 400, c.dim);
                                 f.gap(7.0);
                             }
-                            f.sized(&st.clock(minutes(st.now)), &st.clock(20 * 60), 13.5, 600, c.text);
+                            // Keep the spare width equally distributed on either side of short times.
+                            let time = st.clock(minutes(st.now));
+                            let width = [time.as_str(), &st.clock(10 * 60), &st.clock(20 * 60)]
+                                .iter().map(|text| f.sh.measure(text, 13.5, 600, None).0).fold(0.0, f32::max).ceil() + 1.0;
+                            f.add(width, |ui, r| ui.center(&time, r, 13.5, 600, c.text));
                         });
                     }
                 }
