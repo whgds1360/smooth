@@ -571,3 +571,4 @@ Panels expand symmetrically from the middle. = Панель раскрывает
 Panels slide vertically without resizing. = Панель выезжает вертикально без изменения размера.
 Only the opacity changes. = Меняется только прозрачность панели.
 Panels open and close instantly. = Панели открываются и закрываются мгновенно.
+Islands stay visible over maximised windows. = Островки остаются поверх развёрнутых окон.

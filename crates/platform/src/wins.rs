@@ -166,6 +166,19 @@ impl Lister {
     }
 }
 
+pub fn desktop_selecting() -> bool {
+    unsafe {
+        let mut info = GUITHREADINFO { cbSize: size_of::<GUITHREADINFO>() as u32, ..Default::default() };
+        GetGUIThreadInfo(0, &mut info).is_ok() && !info.hwndCapture.is_invalid()
+            && matches!(class(info.hwndCapture).as_str(), "SysListView32" | "SHELLDLL_DefView" | "DirectUIHWND")
+    }
+}
+
+pub fn desktop_active() -> bool {
+    let h = unsafe { GetForegroundWindow() };
+    matches!(class(h).as_str(), "Progman" | "WorkerW") && is_shell(pid(h))
+}
+
 pub fn foreground() -> isize {
     unsafe { id(GetForegroundWindow()) }
 }
@@ -396,8 +409,8 @@ pub fn reaches(h: isize, monitor: isize, (l, t, r, b): (i32, i32, i32, i32)) -> 
     unsafe {
         let w = hwnd(h);
         // A maximised window hangs a little over the edges, into the next monitor.
-        if IsZoomed(w).as_bool() && MonitorFromWindow(w, MONITOR_DEFAULTTONEAREST).0 as isize != monitor {
-            return false;
+        if IsZoomed(w).as_bool() {
+            return MonitorFromWindow(w, MONITOR_DEFAULTTONEAREST).0 as isize == monitor;
         }
         let mut q = RECT::default();
         // Without the invisible edges that are there to be grabbed.

@@ -571,3 +571,4 @@ Panels expand symmetrically from the middle. = Panel rozwija się symetrycznie o
 Panels slide vertically without resizing. = Panel wysuwa się pionowo bez zmiany rozmiaru.
 Only the opacity changes. = Zmienia się tylko przezroczystość panelu.
 Panels open and close instantly. = Panele otwierają się i zamykają natychmiast.
+Islands stay visible over maximised windows. = Wyspy pozostają widoczne nad zmaksymalizowanymi oknami.

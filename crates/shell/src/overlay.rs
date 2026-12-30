@@ -242,6 +242,7 @@ pub struct Overlay {
     thumbs_at: Option<Instant>,
     preview_ready: Instant,
     preview_fade: Duration,
+    dimmed: Vec<Island>,
     strip: Option<Strip>,
     top_strip: Option<Strip>,
     replacing_taskbar: bool,
@@ -313,6 +314,7 @@ impl Overlay {
             thumbs_at: None,
             preview_ready: Instant::now(),
             preview_fade: Duration::ZERO,
+            dimmed: vec![],
             strip: None,
             top_strip: None,
             replacing_taskbar: false,
@@ -776,6 +778,18 @@ impl Overlay {
         [&self.sheet, &self.pop, &self.cargo].into_iter().flatten().flat_map(|s| s.page.out.thumbs.iter().map(move |(h, r)| (*h, px(r.offset(s.rect.x, s.rect.y), k)))).collect()
     }
 
+    pub fn dim_selected(&mut self, st: &State, icons: &[[i32;4]]) {
+        let mut next = Vec::new();
+        for (i,s) in &self.bar {
+            let r = px(s.rect,self.scale);
+            let area = (self.m.x+r.x.floor() as i32,self.m.y+r.y.floor() as i32,
+                self.m.x+r.right().ceil() as i32,self.m.y+r.bottom().ceil() as i32);
+            let dim = self.side.shows(*i) && icons.iter().any(|&[l,t,x,y]| intersects_drag((l,t),(x-1,y-1),area));
+            if dim { next.push(*i); }
+            if dim != self.dimmed.contains(i) { let _ = s.glass.root.SetOpacity(if dim {0.25} else {1.0}); }
+        }
+        if next != self.dimmed { self.dimmed = next; self.mask(st); }
+    }
     /// Take clicks exactly where there is glass.
     fn mask(&mut self, st: &State) {
         let k = self.scale;
@@ -788,12 +802,12 @@ impl Overlay {
                 }
             }
         }
-        let resting: Vec<Rect> = self.bar.iter().filter(|b| self.side.shows(b.0) && matches!(b.1.what, What::Island(_))).map(|b| b.1.rect).collect();
+        let resting: Vec<Rect> = self.bar.iter().filter(|b| !self.dimmed.contains(&b.0) && self.side.shows(b.0) && matches!(b.1.what, What::Island(_))).map(|b| b.1.rect).collect();
         for r in resting {
             let r = px(self.to_the_edge(st, r), k);
             v.push((r.x as i32, r.y as i32, r.right() as i32, r.bottom() as i32, 0));
         }
-        for s in self.bar.iter().filter(|b| self.side.shows(b.0)).map(|b| &b.1).chain([&self.pop, &self.sheet, &self.menu].into_iter().flatten()) {
+        for s in self.bar.iter().filter(|b| !self.dimmed.contains(&b.0) && self.side.shows(b.0)).map(|b| &b.1).chain([&self.pop, &self.sheet, &self.menu].into_iter().flatten()) {
             let r = px(s.rect, k);
             v.push((r.x as i32, r.y as i32, r.right() as i32, r.bottom() as i32, (views::radius(&s.what, s.rect.h) * k) as i32));
         }
@@ -855,7 +869,7 @@ impl Overlay {
     pub fn hit(&self, st: &State, x: f32, y: f32) -> Option<(Slot, Option<Place>)> {
         let mut slots = vec![Slot::Menu, Slot::Sheet, Slot::Pop];
         // An open panel covers its neighbours.
-        let (open, rest): (Vec<_>, Vec<_>) = self.bar.iter().filter(|b| self.side.shows(b.0)).partition(|b| !matches!(b.1.what, What::Island(_)));
+        let (open, rest): (Vec<_>, Vec<_>) = self.bar.iter().filter(|b| !self.dimmed.contains(&b.0) && self.side.shows(b.0)).partition(|b| !matches!(b.1.what, What::Island(_)));
         slots.extend(open.into_iter().chain(rest).map(|b| Slot::Bar(b.0)));
         slots.into_iter().find_map(|s| {
             let f = self.surface(s)?;
@@ -1252,4 +1266,17 @@ mod tests {
         assert_eq!(Side::of(Scene { middle: true, ..away }), Side::Panel);
         assert!(Side::Pill.shows(Island::Status) && !Side::Pill.shows(Island::Apps));
     }
+}
+
+fn intersects_drag((x, y): (i32, i32), (u, v): (i32, i32), (l, t, r, b): (i32, i32, i32, i32)) -> bool {
+    x.min(u) < r && x.max(u) >= l && y.min(v) < b && y.max(v) >= t
+}
+
+#[test]
+fn desktop_selection_only_dims_on_intersection() {
+    let island = (800, 12, 1100, 60);
+    assert!(!intersects_drag((0, 0), (799, 100), island));
+    assert!(!intersects_drag((900, 60), (1000, 100), island));
+    assert!(intersects_drag((1200, 100), (700, 0), island));
+    assert!(intersects_drag((805, 15), (805, 15), island));
 }

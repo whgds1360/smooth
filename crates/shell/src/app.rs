@@ -40,6 +40,7 @@ pub enum Tick {
     TrackGone,
     CoverFrame,
     CoverExpiry,
+    DesktopDrag,
     KeyboardLanguage,
     HideLanguages,
     Drives,
@@ -206,6 +207,7 @@ pub struct App {
     pub covered: Vec<isize>,
     reached: Vec<(isize, Edge)>,
     /// The screen where the pointer called the bar back.
+    desktop_start: Option<(i32, i32)>,
     pub revealed: Option<(isize, Edge)>,
     pub game: bool,
     visible: bool,
@@ -329,6 +331,7 @@ impl App {
             tray_menu: None,
             covered: vec![],
             reached: vec![],
+            desktop_start: None,
             revealed: None,
             game: false,
             visible: true,
@@ -372,7 +375,7 @@ impl App {
         a.wallpaper();
         a.power();
         let now = Instant::now();
-        for t in [Tick::KeyboardLanguage, Tick::Minute, Tick::Weather, Tick::Calendars, Tick::Github, Tick::Limits, Tick::Agents, Tick::Look] {
+        for t in [Tick::DesktopDrag, Tick::KeyboardLanguage, Tick::Minute, Tick::Weather, Tick::Calendars, Tick::Github, Tick::Limits, Tick::Agents, Tick::Look] {
             a.at(t, now);
         }
         a.after(Tick::Folders, 0);
@@ -613,6 +616,18 @@ impl App {
                     }
                 }
             }
+            Tick::DesktopDrag => {
+                let active = self.replacing_taskbar() && !self.game && wins::desktop_active();
+                let down = active && unsafe { GetAsyncKeyState(VK_LBUTTON.0 as i32) < 0 || GetAsyncKeyState(VK_RBUTTON.0 as i32) < 0 };
+                let pos = self.pointer();
+                let moving = if down {
+                    let start = *self.desktop_start.get_or_insert(pos);
+                    start.0.abs_diff(pos.0).max(start.1.abs_diff(pos.1)) >= 4
+                } else { self.desktop_start = None; false };
+                let icons = crate::selection::sample(active && (!moving || wins::desktop_selecting()));
+                for screen in &mut self.screens { screen.dim_selected(&self.st, &icons); }
+                self.after(Tick::DesktopDrag, if down { 16 } else { 60 });
+            }
             Tick::KeyboardLanguage => {
                 if self.st.cfg.bar.show_language && self.shown.languages.is_none() && self.panel() != Some(&What::Languages) {
                     let label = keys::language_label();
@@ -698,7 +713,7 @@ impl App {
             // Explorer may still report the old state during a rapid mode change.
             Tick::WorkArea => {
                 if self.replacing_taskbar() {
-                    taskbar::cover_again(self.st.cfg.bar.reserves_space());
+                    taskbar::cover_again(false);
                 }
             }
             Tick::Tip => self.show_tip(),
@@ -1366,7 +1381,7 @@ impl App {
 
     fn reapply_taskbar(&mut self, next_ms: u64) {
         if self.replacing_taskbar() {
-            taskbar::cover_again(self.st.cfg.bar.reserves_space());
+            taskbar::cover_again(false);
             self.after(Tick::Cover, next_ms);
             self.later(Tick::WorkArea, 2000);
         }
@@ -1397,7 +1412,7 @@ impl App {
             keys::stop();
         }
         if self.replacing_taskbar() {
-            taskbar::hide(self.st.cfg.bar.reserves_space());
+            taskbar::hide(false);
             self.after(Tick::Cover, 100);
             self.later(Tick::WorkArea, 2000);
             // Better before there is a tray host of ours in between, but not at any price.
@@ -1417,9 +1432,9 @@ impl App {
         let c = &self.st.cfg;
         wins::FOLLOW.store(c.bar.hide == Hide::Covered, Relaxed);
         let replacing = self.replacing_taskbar();
-        let on = c.bar.reserves_space() && replacing;
+        // Overlay the work area without reserving a strip for maximised windows.
         for s in &mut self.screens {
-            s.reserve(&self.st, on, replacing);
+            s.reserve(&self.st, false, replacing);
         }
     }
 
@@ -1602,7 +1617,7 @@ impl App {
                 news: pointed || shot || self.news(full),
             };
             let languages = self.shown.languages.as_ref().is_some_and(|p| p.monitor == id);
-            let side = if self.st.cfg.bar.hide == Hide::Covered && (!full || scene.used || languages) {
+            let side = if self.st.cfg.bar.hide != Hide::Never && (!full || scene.used || languages) {
                 let bar = &self.st.cfg.bar;
                 let active = self.shown.panel.as_ref().or(self.shown.menu.as_ref()).filter(|p| p.monitor == id && scene.used).map(|p| {
                     match &p.what {
@@ -1616,8 +1631,8 @@ impl App {
                     }
                 });
                 let preview = matches!(self.panel(), Some(What::Settings(_)));
-                Side::covered_rows(bar, Scene { used: preview, ..scene }, active, languages, |e| {
-                    (full || self.reached.contains(&(id, e))) && self.revealed != Some((id, e))
+                Side::covered_rows(bar, Scene { used: preview, revealed: false, ..scene }, active, languages, |e| {
+                    (full || bar.hide == Hide::Always || self.reached.contains(&(id, e))) && self.revealed != Some((id, e))
                 })
             } else {
                 Side::of(scene)
