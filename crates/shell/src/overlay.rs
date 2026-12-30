@@ -23,13 +23,8 @@ use windows::UI::Composition::Desktop::DesktopWindowTarget;
 use windows::UI::Composition::*;
 
 fn dragged_left(slot: Rect, x: f32, screen_width: f32) -> f32 {
-    // A wide island spans multiple neighbours. Its changing slot must not pull
-    // the grabbed point away from the mouse while those neighbours slide past.
-    let delta = x - slot.cx();
-    let t = if slot.w >= 2.0 * slot.h { 1.0 } else {
-        ((delta.abs() - 13.0) / 46.0).clamp(0.0, 1.0)
-    };
-    (slot.x + delta * t * t * (3.0 - 2.0 * t)).clamp(0.0, (screen_width - slot.w).max(0.0))
+    // The slot may jump at each swap. Snap to it only after release.
+    (x - slot.w * 0.5).clamp(0.0, (screen_width - slot.w).max(0.0))
 }
 
 #[test]
@@ -41,7 +36,20 @@ fn wide_island_tracks_pointer_across_neighbour_swaps() {
         assert_eq!(dragged_left(slot, 0.0, 1920.0), 0.0);
         assert_eq!(dragged_left(slot, 1920.0, 1920.0), 1320.0);
     }
-    assert_eq!(dragged_left(rect(200.0, 8.0, 46.0, 46.0), 230.0, 1920.0), 200.0);
+}
+
+#[test]
+fn small_island_tracks_pointer_across_neighbour_swaps() {
+    for width in [46.0, 60.0, 84.0] {
+        for left in [200.0, 254.0, 308.0, 254.0, 200.0] {
+            let slot = rect(left, 8.0, width, 46.0);
+            for x in [230.0, 244.0, 245.0, 245.5, 245.0, 244.0] {
+                assert_eq!(dragged_left(slot, x, 1920.0), x - width * 0.5);
+            }
+            assert_eq!(dragged_left(slot, 0.0, 1920.0), 0.0);
+            assert_eq!(dragged_left(slot, 1920.0, 1920.0), 1920.0 - width);
+        }
+    }
 }
 
 /// Limit the spring analytically for both edges. Coordinates are physical pixels.
