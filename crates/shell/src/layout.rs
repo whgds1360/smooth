@@ -50,6 +50,21 @@ fn arrange(items: &[Item<Island>], bar: &Bar, width: f32) -> Vec<Placed<Island>>
     placed
 }
 
+/// Repack only the affected rows, keeping the floating surface and its size intact.
+pub fn repack(bar: &Bar, width: f32, places: &mut [(Island, Rect)], edge: Edge, held: Island, insert: bool) {
+    let items: Vec<_> = bar.order.iter().copied()
+        .filter(|&i| bar.edge_of(i) == edge && (i != held || insert))
+        .filter_map(|kind| places.iter().find(|p| p.0 == kind).map(|p| Item { kind, w: p.1.w }))
+        .collect();
+    for slot in arrange(&items, bar, width) {
+        if slot.kind != held {
+            if let Some(p) = places.iter_mut().find(|p| p.0 == slot.kind) {
+                p.1.x = slot.x;
+            }
+        }
+    }
+}
+
 /// Places in units of the interface, on a screen of `w`×`h` such units. Fills in `ctx.apps`.
 /// `grown`: an island that has turned into a panel of that size; the others make room for it.
 pub fn islands(st: &State, sh: &Shared, ctx: &mut Ctx, grown: Option<(Island, (f32, f32))>) -> Vec<(Island, Rect)> {

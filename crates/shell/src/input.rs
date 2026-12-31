@@ -173,16 +173,26 @@ impl App {
                     (Slot::Bar(Island::Apps), Some(key)) if far > APP_DRAG => {
                         let place = *place;
                         self.hide_tip();
+                        if let Some(What::Windows(owner)) = self.panel() {
+                            let same = owner == &key && self.shown.panel.as_ref().is_some_and(|p| p.monitor == self.screens[n].m.id);
+                            self.cancel(Tick::Unhover);
+                            if !same { self.close(false); }
+                        }
                         self.feel(n, Slot::Bar(Island::Apps), place, None);
                         self.grab = Grab::App(key, h);
                         self.drag_app(n, x);
                     }
-                    (Slot::Bar(i), None) if far > ISLAND_DRAG && self.shown.panel.is_none() => {
+                    (Slot::Bar(i), None) if far > ISLAND_DRAG && matches!(self.panel(), None | Some(What::Windows(_))) => {
                         let i = *i;
                         let center = self.screens[n].surface(Slot::Bar(i)).map_or(*px, |s| s.rect.cx());
                         let drag = IslandDrag { island: i, start_y: *py, offset: center - *px, pivot: center, loose: false };
                         let place = *place;
                         self.hide_tip();
+                        // A click-opened preview may still be up when the drag starts.
+                        if matches!(self.panel(), Some(What::Windows(_))) {
+                            self.cancel(Tick::Unhover);
+                            self.close(false);
+                        }
                         self.squeeze(n, Slot::Bar(i), false);
                         self.feel(n, Slot::Bar(i), place, None);
                         self.drag_island(n, x, y, drag);
@@ -350,16 +360,19 @@ impl App {
             return;
         }
         if self.soft {
-            let over_it = matches!(hit, Some((_, s, _)) if s == Slot::Pop || matches!(s, Slot::Bar(i) if self.shown.panel.as_ref().is_some_and(|p| crate::overlay::anchor_island(&p.what) == Some(i))));
-            match (&windows, self.panel()) {
-                (Some(a), Some(What::Windows(b))) if a == b => self.cancel(Tick::Unhover),
-                // From one app to the next without waiting.
-                (Some(_), Some(What::Windows(_))) => {
+            let slot = hit.map(|h| h.1);
+            if let Some(What::Windows(current)) = self.panel() {
+                if let Some(ms) = preview_close_delay(slot, windows.is_some()) {
+                    self.after(Tick::Unhover, ms);
+                } else {
+                    let switch = windows.as_ref().is_some_and(|id| id != current);
                     self.cancel(Tick::Unhover);
-                    self.after(Tick::Tip, 60);
+                    if switch { self.after(Tick::Tip, 60); }
                 }
-                _ if over_it => self.cancel(Tick::Unhover),
-                _ => self.after(Tick::Unhover, 260),
+            } else if slot == Some(Slot::Pop) || matches!(slot, Some(Slot::Bar(i)) if self.panel().and_then(crate::overlay::anchor_island) == Some(i)) {
+                self.cancel(Tick::Unhover);
+            } else {
+                self.after(Tick::Unhover, 260);
             }
             if windows.is_none() && spot.as_ref().is_some_and(|s| s.1.is_some()) {
                 self.after(Tick::Tip, rest);
@@ -619,9 +632,13 @@ impl App {
             Grab::App(id, _) => self.drop_app(n, &id),
             Grab::Island(drag) => {
                 self.shown.held = None;
+                self.shown.row_preview.clear();
                 if drag.loose {
                     let edge = if y < self.screens[n].ctx.h * 0.5 { Edge::Top } else { Edge::Bottom };
-                    self.align_island(n, drag.island, x + drag.offset, edge, 0.0);
+                    let (_, plan) = self.detached_layout(n, drag.island, x + drag.offset, Some(edge));
+                    if let Some((order, target)) = plan {
+                        self.commit_island(drag.island, edge, order, target);
+                    }
                 }
                 self.aside();
                 self.dirty |= topic::VIEW;
@@ -661,6 +678,7 @@ impl App {
             }
             Grab::Island(..) => {
                 self.shown.held = None;
+                self.shown.row_preview.clear();
                 self.aside();
                 self.dirty |= topic::VIEW;
             }
@@ -727,6 +745,12 @@ impl App {
     fn drag_app(&mut self, n: usize, x: f32) {
         let Grab::App(id, _) = &self.grab else { return };
         let id = id.clone();
+        if let Some(p) = self.shown.panel.as_mut().filter(|p| {
+            p.monitor == self.screens[n].m.id && matches!(&p.what, What::Windows(owner) if owner == &id)
+        }) {
+            p.from.x = x - p.from.w * 0.5;
+            self.dirty |= topic::ISLAND_LAYOUT;
+        }
         let scale = self.screens[n].scale;
         let _ = self.screens[n].with(&self.st, self.motion, Slot::Bar(Island::Apps), |_, s| {
             s.page.held = Some(id.clone());
@@ -762,11 +786,22 @@ impl App {
         let direction = reorder_direction(&mut drag.pivot, x);
         self.grab = Grab::Island(drag);
         self.shown.held = Some((i, x, dy, self.screens[n].m.id));
-        let screen = &self.screens[n];
-        self.shown.magnet = guide_edge(y, screen.ctx.h, loose)
-            .map(|edge| (edge, self.drop_group(n, i, x, edge)));
+        if loose {
+            let near = preview_edge(y, self.screens[n].ctx.h);
+            self.shown.row_preview = self.detached_layout(n, i, x, near).0;
+        }
         self.dirty |= topic::ISLAND_LAYOUT;
         if !loose && direction != 0.0 { self.align_island(n, i, x, edge, direction); }
+    }
+
+    fn detached_layout(&self, n: usize, held: Island, x: f32, edge: Option<Edge>)
+        -> (Vec<(Island, f32)>, Option<(Vec<Island>, BarAlign)>)
+    {
+        let screen = &self.screens[n];
+        let mut places: Vec<_> = screen.bar.iter().map(|(i, s)| (*i, s.rect)).collect();
+        let plan = preview_rows(&self.st.cfg.bar, screen.ctx.w, &mut places, held, x, edge);
+        let preview = places.into_iter().filter(|p| p.0 != held).map(|(i, r)| (i, r.x)).collect();
+        (preview, plan)
     }
 
     fn drop_group(&self, n: usize, i: Island, x: f32, edge: Edge) -> BarAlign {
@@ -807,6 +842,12 @@ impl App {
             };
             order.insert(at.unwrap_or(order.len()), i);
         }
+        self.commit_island(i, edge, order, target);
+    }
+
+    fn commit_island(&mut self, i: Island, edge: Edge, order: Vec<Island>, target: BarAlign) {
+        let bar = &self.st.cfg.bar;
+        let current = bar.align(i);
         let switched = edge != bar.edge_of(i);
         if switched {
             self.set(|c| {
@@ -1542,21 +1583,75 @@ fn magnetic_overlap_uses_both_edges_of_wide_islands() {
     assert_eq!(reorder_direction(&mut pivot, 502.0), -1.0);
 }
 
-fn guide_edge(y: f32, height: f32, loose: bool) -> Option<Edge> {
-    let band = (height * 0.22).min(160.0);
-    if !loose { None }
-    else if y <= band { Some(Edge::Top) }
+fn preview_close_delay(slot: Option<Slot>, has_windows: bool) -> Option<u64> {
+    if slot == Some(Slot::Pop) || has_windows { None } else { Some(300) }
+}
+
+#[test]
+fn hover_preview_waits_over_start_and_stays_for_open_apps_and_thumbnails() {
+    let apps = Some(Slot::Bar(Island::Apps));
+    assert_eq!(preview_close_delay(apps, false), Some(300));
+    assert_eq!(preview_close_delay(None, false), Some(300));
+    assert_eq!(preview_close_delay(apps, true), None);
+    assert_eq!(preview_close_delay(Some(Slot::Pop), false), None);
+}
+
+fn preview_edge(y: f32, height: f32) -> Option<Edge> {
+    let band = (height * 0.2).min(70.0);
+    if y <= band { Some(Edge::Top) }
     else if y >= height - band { Some(Edge::Bottom) }
     else { None }
 }
 
+fn preview_rows(bar: &smooth_core::config::Bar, width: f32, places: &mut [(Island, Rect)],
+    held: Island, x: f32, destination: Option<Edge>) -> Option<(Vec<Island>, BarAlign)> {
+    use crate::layout::repack;
+    // Measure against the closed row so the opening itself cannot change the drop target.
+    for &side in Edge::ALL {
+        repack(bar, width, places, side, held, false);
+    }
+    let edge = destination?;
+    let mut row: Vec<_> = places.iter().filter(|p| p.0 != held && bar.edge_of(p.0) == edge).collect();
+    row.sort_by(|a, b| a.1.x.total_cmp(&b.1.x));
+    let over = row.iter().find(|p| x >= p.1.x && x < p.1.right()).map(|p| bar.align(p.0));
+    let target = magnetic_group(x, width, bar.align(held), over);
+    row.retain(|p| bar.align(p.0) == target);
+    let mut next = bar.clone();
+    next.edges.insert(held, edge);
+    next.alignment.insert(held, target);
+    if !row.is_empty() {
+        next.order.retain(|i| *i != held);
+        let index = row.partition_point(|p| p.1.cx() <= x);
+        let neighbour = row[index.min(row.len()-1)].0;
+        let at = next.order.iter().position(|i| *i == neighbour)?;
+        next.order.insert(at + usize::from(index == row.len()), held);
+    }
+    repack(&next, width, places, edge, held, true);
+    Some((next.order, target))
+}
+
 #[test]
-fn magnetic_guides_only_appear_near_an_edge_after_detaching() {
-    for height in [480.0, 1080.0, 2160.0] {
-        assert_eq!(guide_edge(10.0, height, false), None);
-        assert_eq!(guide_edge(90.0, height, true), Some(Edge::Top));
-        assert_eq!(guide_edge(height / 2.0, height, true), None);
-        assert_eq!(guide_edge(height - 90.0, height, true), Some(Edge::Bottom));
+fn detached_rows_close_and_preview_without_changing_config() {
+    use Island::*;
+    for (source, dest) in [(Edge::Top, Edge::Bottom), (Edge::Bottom, Edge::Top)] {
+        let mut bar = smooth_core::config::Bar::default();
+        bar.order = vec![Memory, Status, ScreenTime, Tray, Settings];
+        for &i in &bar.order {
+            bar.edges.insert(i, if matches!(i, Tray | Settings) { dest } else { source });
+            bar.alignment.insert(i, BarAlign::Right);
+        }
+        let mut places = [Memory, Status, ScreenTime, Tray, Settings].map(|i|
+            (i, rect(0.0, 0.0, if i == Status { 300.0 } else { 46.0 }, 46.0)));
+        assert_eq!(preview_edge(540.0, 1080.0), None);
+        assert!(preview_rows(&bar, 1920.0, &mut places, Status, 1859.0, None).is_none());
+        assert_eq!(places[2].1.x - places[0].1.right(), 8.0);
+        let plan = preview_rows(&bar, 1920.0, &mut places, Status, 1859.0, Some(dest)).unwrap();
+        assert_eq!(places[4].1.x - places[3].1.right(), 316.0);
+        assert_eq!(plan.0, [Memory, ScreenTime, Tray, Status, Settings]);
+        assert_eq!(preview_rows(&bar, 1920.0, &mut places, Status, 1859.0, Some(dest)), Some(plan));
+        preview_rows(&bar, 1920.0, &mut places, Status, 1859.0, None);
+        assert_eq!(places[4].1.x - places[3].1.right(), 8.0);
+        assert_eq!(bar.edge_of(Status), source);
     }
 }
 

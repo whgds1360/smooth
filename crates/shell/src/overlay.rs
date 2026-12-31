@@ -9,7 +9,7 @@ use crate::win;
 use smooth_compose::parts::{Frame, Lens};
 use smooth_compose::play::{Away, Carrier, Held, Touch};
 use smooth_compose::{Backdrop, Bitmap, Gfx, GlassStyle, Layer, Thumbs};
-use smooth_core::config::{BarAlign, Edge, Island};
+use smooth_core::config::{Edge, Island};
 use smooth_core::{rect, Rect};
 use smooth_motion::Motion;
 use smooth_platform::taskbar::Strip;
@@ -21,6 +21,19 @@ use windows::core::*;
 use windows::Win32::System::WinRT::Composition::ICompositorDesktopInterop;
 use windows::UI::Composition::Desktop::DesktopWindowTarget;
 use windows::UI::Composition::*;
+
+fn preview_anchor_x(from: Rect, held: bool, slot_center: Option<f32>) -> f32 {
+    if held { from.x } else { slot_center.map_or(from.x, |x| x - from.w * 0.5) }
+}
+
+#[test]
+fn preview_follows_drag_then_snaps_to_reordered_icon() {
+    let from = rect(481.0, 10.0, 38.0, 34.0);
+    assert_eq!(preview_anchor_x(from, true, Some(174.0)), 481.0);
+    assert_eq!(preview_anchor_x(from, true, Some(550.0)), 481.0);
+    assert_eq!(preview_anchor_x(from, false, Some(550.0)), 531.0);
+    assert_eq!(preview_anchor_x(from, false, None), from.x);
+}
 
 fn dragged_left(slot: Rect, x: f32, screen_width: f32) -> f32 {
     // The slot may jump at each swap. Snap to it only after release.
@@ -241,7 +254,7 @@ pub struct Shown {
     pub picker: Option<Panel>,
     /// An island under the pointer while it is being dragged, and the pointer's place.
     pub held: Option<(Island, f32, f32, isize)>,
-    pub magnet: Option<(Edge, BarAlign)>,
+    pub row_preview: Vec<(Island, f32)>,
     pub cargo: Option<Cargo>,
 }
 
@@ -264,8 +277,6 @@ pub struct Overlay {
     _target: DesktopWindowTarget,
     /// The islands, and what opens above them.
     bars: ContainerVisual,
-    guides: ContainerVisual,
-    outlines: Vec<Frame>,
     raised_island: Option<Island>,
     panels: ContainerVisual,
     touch: Touch,
@@ -329,8 +340,6 @@ impl Overlay {
         let touch = Touch::new(gfx, (620.0 * scale, 150.0 * scale), glow.alpha(0.55))?;
         root.Children()?.InsertAtTop(&touch.visual)?;
         root.Children()?.InsertAtTop(&bars)?;
-        let guides = c.CreateContainerVisual()?;
-        root.Children()?.InsertAtTop(&guides)?;
         root.Children()?.InsertAtTop(&panels)?;
         let o = Overlay {
             ctx: Ctx { apps: 0, monitor: m.id, w: m.w as f32 / scale, h: m.h as f32 / scale },
@@ -341,8 +350,6 @@ impl Overlay {
             gfx: gfx.clone(),
             _target: target,
             bars,
-            guides,
-            outlines: Vec::new(),
             raised_island: None,
             panels,
             touch,
@@ -446,41 +453,6 @@ impl Overlay {
     }
 
     /// Bring everything on this screen in line with the state.
-    fn snap_guides(&mut self, st: &State, motion: Motion, target: Option<(Edge, BarAlign, f32)>) -> Result<()> {
-        let time = motion.content_in();
-        let Some((edge, active, width)) = target else {
-            for frame in &self.outlines { frame.hide(time)?; }
-            return Ok(());
-        };
-        let k = self.scale;
-        let area = (self.m.w as f32, self.m.h as f32);
-        let margin = layout::MARGIN;
-        let w = width.max(76.0).min((self.ctx.w - 4.0 * margin) / 3.0);
-        let h = views::bar::PILL_H;
-        let y = if edge == Edge::Top { margin } else { self.ctx.h - margin - h };
-        // Three quiet outlines and a stronger outline for the actual drop group.
-        for (index, group) in [BarAlign::Left, BarAlign::Center, BarAlign::Right, active].into_iter().enumerate() {
-            let selected = index == 3;
-            let x = match group {
-                BarAlign::Left => margin,
-                BarAlign::Right => self.ctx.w - margin - w,
-                _ => (self.ctx.w - w) * 0.5,
-            };
-            if self.outlines.len() == index {
-                let col = st.pal.accent.alpha(if selected { 0.95 } else { 0.45 });
-                let frame = Frame::new(&self.gfx, area, if selected { 2.5 * k } else { 1.5 * k }, col)?;
-                self.guides.Children()?.InsertAtTop(&frame.visual)?;
-                self.outlines.push(frame);
-            }
-            let frame = &self.outlines[index];
-            if frame.at().is_none() {
-                frame.color(&self.gfx, st.pal.accent.alpha(if selected { 0.95 } else { 0.45 }))?;
-            }
-            frame.go(px(rect(x, y, w, h), k), h * k * 0.5, None, time)?;
-        }
-        Ok(())
-    }
-
     pub fn refresh(&mut self, st: &State, motion: Motion, shown: &Shown, dirty: u32) -> Result<()> {
         let sh = self.gfx.shared.clone();
         let monitor = self.m.id;
@@ -493,13 +465,12 @@ impl Overlay {
             }
         }
         let dragging = shown.held.filter(|h| h.3 == self.m.id);
-        let target = dragging.and_then(|(i, ..)| {
-            let (edge, active) = shown.magnet?;
-            let width = places.iter().find(|p| p.0 == i)?.1.w;
-            Some((edge, active, width))
-        });
-        self.snap_guides(st, motion, target)?;
         if let Some((i, x, dy, _)) = dragging {
+            for &(id, left) in &shown.row_preview {
+                if let Some(p) = places.iter_mut().find(|p| p.0 == id) {
+                    p.1.x = left;
+                }
+            }
             if let Some(p) = places.iter_mut().find(|p| p.0 == i) {
                 p.1.y = (p.1.y + dy).clamp(0.0, (self.ctx.h - p.1.h).max(0.0));
                 p.1.x = dragged_left(p.1, x, self.ctx.w);
@@ -571,13 +542,20 @@ impl Overlay {
         // What floats: at most one popover, one sheet, one menu, one tooltip.
         let floating = |p: &Option<Panel>, sheet: bool| p.clone().filter(|p| in_the_middle(&p.what) == sheet);
         let apps = places.iter().find(|i| i.0 == Island::Apps && st.cfg.bar.magnify).map(|i| i.1);
+        let app_bar = self.bar.iter().find(|(i, _)| *i == Island::Apps).map(|(_, s)| s);
+        let carrying = |id: &str| app_bar.is_some_and(|s| s.page.held.as_deref() == Some(id));
         let source = |p: &Panel| {
             let Some(i) = anchor_island(&p.what) else { return p.from };
             let find = |id| places.iter().find(|(k, _)| *k == id).map(|(_, r)| *r);
             let mut r = find(i).or_else(|| find(Island::Status)).unwrap_or(p.from);
-            if matches!(p.what, What::Windows(_)) && p.from.w > 0.0 {
-                r.x = p.from.x;
-                r.w = p.from.w;
+            if let What::Windows(id) = &p.what {
+                if p.from.w > 0.0 {
+                    let center = app_bar.and_then(|s| s.page.out.spots.iter()
+                        .find(|spot| spot.drag.as_ref() == Some(id))
+                        .map(|spot| s.rect.x + spot.r.cx()));
+                    r.x = preview_anchor_x(p.from, carrying(id), center);
+                    r.w = p.from.w;
+                }
             }
             r
         };
@@ -694,7 +672,9 @@ impl Overlay {
                     }
                     let changed_edge = s.glass.anchor() != anchor;
                     if changed_edge { s.glass.set_anchor(anchor.0, anchor.1)?; }
-                    let spring = if anchor_island(&p.what).is_some() && (changed_edge || s.what != p.what) {
+                    let spring = if matches!(&p.what, What::Windows(id) if carrying(id)) {
+                        None
+                    } else if anchor_island(&p.what).is_some() && (changed_edge || s.what != p.what) {
                         motion.morph(changed_edge)
                     } else if changed_edge || matches!(p.what, What::Menu(_)) && s.what != p.what {
                         None
