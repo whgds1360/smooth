@@ -105,8 +105,7 @@ impl App {
         // The entire popup receives mouse movement, including the calendar and its notes field.
         let s = &self.screens[n];
         let pointer = self.pointer();
-        if !self.st.cfg.bar.occupied(edge) || !s.on_edge_strip(edge, pointer) || !self.at_edge(s)
-            || self.revealed == Some((s.m.id, edge)) {
+        if !self.st.cfg.bar.occupied(edge) || !s.on_edge_strip(edge, pointer) || !self.at_edge(s) || self.revealed == Some((s.m.id, edge)) {
             return;
         }
         let x = s.point(pointer.0 - s.m.x, 0).0;
@@ -176,7 +175,9 @@ impl App {
                         if let Some(What::Windows(owner)) = self.panel() {
                             let same = owner == &key && self.shown.panel.as_ref().is_some_and(|p| p.monitor == self.screens[n].m.id);
                             self.cancel(Tick::Unhover);
-                            if !same { self.close(false); }
+                            if !same {
+                                self.close(false);
+                            }
                         }
                         self.feel(n, Slot::Bar(Island::Apps), place, None);
                         self.grab = Grab::App(key, h);
@@ -367,7 +368,9 @@ impl App {
                 } else {
                     let switch = windows.as_ref().is_some_and(|id| id != current);
                     self.cancel(Tick::Unhover);
-                    if switch { self.after(Tick::Tip, 60); }
+                    if switch {
+                        self.after(Tick::Tip, 60);
+                    }
                 }
             } else if slot == Some(Slot::Pop) || matches!(slot, Some(Slot::Bar(i)) if self.panel().and_then(crate::overlay::anchor_island) == Some(i)) {
                 self.cancel(Tick::Unhover);
@@ -511,7 +514,9 @@ impl App {
     fn pin_at(&self, n: usize, x: f32, y: f32) -> Option<String> {
         let screen = &self.screens[n];
         let (slot, place) = screen.hit(&self.st, x, y)?;
-        if screen.surface(slot)?.what != What::Start { return None; }
+        if screen.surface(slot)?.what != What::Start {
+            return None;
+        }
         screen.spot(slot, place?)?.0.drag.clone()
     }
 
@@ -533,7 +538,9 @@ impl App {
 
     fn row_at(&self, n: usize, x: f32, y: f32) -> Option<RowTarget> {
         let s = self.screens[n].surface(Slot::Pop)?;
-        if s.what != What::Settings(Page::Advanced) { return None; }
+        if s.what != What::Settings(Page::Advanced) {
+            return None;
+        }
         s.page.row_target(x - s.rect.x, y - s.rect.y)
     }
 
@@ -604,10 +611,14 @@ impl App {
                 let source = self.st.moving_group.take().map(|pair| pair.0);
                 if let (Button::Left, Some(from), Some(to)) = (button, source, self.group_at(n, x, y)) {
                     self.set(|c| {
-                        if from == StatusGroup::Microphone && from != to { c.bar.separate_mic = true; }
+                        if from == StatusGroup::Microphone && from != to {
+                            c.bar.separate_mic = true;
+                        }
                         let groups = &mut c.bar.status_order;
                         let index = |g| groups.iter().position(|x| *x == g);
-                        if let (Some(i), Some(j)) = (index(from), index(to)) { move_item(groups, i, j); }
+                        if let (Some(i), Some(j)) = (index(from), index(to)) {
+                            move_item(groups, i, j);
+                        }
                     });
                 }
             }
@@ -701,6 +712,41 @@ impl App {
                 let _ = self.to.audio.send(audio::Cmd::Mic(v));
                 self.dirty |= topic::SOUND;
             }
+            Slide::WallRgb(..) | Slide::WallpaperField(_) | Slide::WallpaperVolume | Slide::WallpaperSpeed | Slide::WallpaperFps => {
+                let lib = &mut self.st.library;
+                if let Some(p) = lib.player.as_mut() {
+                    match s {
+                        Slide::WallpaperVolume => {
+                            p.options.volume = (100. * v).round() as u8;
+                            p.options.muted = false;
+                            lib.sounding = true;
+                        }
+                        Slide::WallpaperSpeed => {
+                            lib.draft.get_or_insert(p.options).speed = 25 + (175. * v).round() as i32;
+                            lib.editing = true;
+                        }
+                        Slide::WallpaperFps => {
+                            lib.draft.get_or_insert(p.options).fps = 1 + (239. * v).round() as i32;
+                            lib.editing = true;
+                        }
+                        Slide::WallRgb(i, n) => {
+                            if let Some(f) = p.fields.get_mut(*i) {
+                                f.channel(*n, v);
+                                lib.editing = true;
+                            }
+                        }
+                        Slide::WallpaperField(i) => {
+                            if let Some(f) = p.fields.get_mut(*i) {
+                                f.slide(v);
+                                lib.editing = true;
+                            }
+                        }
+                        _ => {}
+                    }
+                    self.dirty |= topic::WALL;
+                    self.later(Tick::FrameFlush, if matches!(s, Slide::WallpaperVolume) { 80 } else { 320 });
+                }
+            }
             Slide::Volume => {
                 if self.st.sound.muted && v > 0.0 {
                     let _ = self.to.audio.send(audio::Cmd::ToggleMute);
@@ -736,6 +782,9 @@ impl App {
         }
     }
     fn slide_end(&mut self, s: &Slide) {
+        if matches!(s, Slide::WallpaperVolume | Slide::WallpaperSpeed | Slide::WallpaperFps | Slide::WallRgb(..) | Slide::WallpaperField(_)) {
+            self.later(Tick::FrameFlush, 0);
+        }
         // A song is moved once, when the finger lifts.
         if let (Slide::Seek, Some(t)) = (s, &self.st.track) {
             let _ = self.to.media.send(smooth_platform::media::Cmd::Seek(t.position));
@@ -745,9 +794,7 @@ impl App {
     fn drag_app(&mut self, n: usize, x: f32) {
         let Grab::App(id, _) = &self.grab else { return };
         let id = id.clone();
-        if let Some(p) = self.shown.panel.as_mut().filter(|p| {
-            p.monitor == self.screens[n].m.id && matches!(&p.what, What::Windows(owner) if owner == &id)
-        }) {
+        if let Some(p) = self.shown.panel.as_mut().filter(|p| p.monitor == self.screens[n].m.id && matches!(&p.what, What::Windows(owner) if owner == &id)) {
             p.from.x = x - p.from.w * 0.5;
             self.dirty |= topic::ISLAND_LAYOUT;
         }
@@ -791,12 +838,12 @@ impl App {
             self.shown.row_preview = self.detached_layout(n, i, x, near).0;
         }
         self.dirty |= topic::ISLAND_LAYOUT;
-        if !loose && direction != 0.0 { self.align_island(n, i, x, edge, direction); }
+        if !loose && direction != 0.0 {
+            self.align_island(n, i, x, edge, direction);
+        }
     }
 
-    fn detached_layout(&self, n: usize, held: Island, x: f32, edge: Option<Edge>)
-        -> (Vec<(Island, f32)>, Option<(Vec<Island>, BarAlign)>)
-    {
+    fn detached_layout(&self, n: usize, held: Island, x: f32, edge: Option<Edge>) -> (Vec<(Island, f32)>, Option<(Vec<Island>, BarAlign)>) {
         let screen = &self.screens[n];
         let mut places: Vec<_> = screen.bar.iter().map(|(i, s)| (*i, s.rect)).collect();
         let plan = preview_rows(&self.st.cfg.bar, screen.ctx.w, &mut places, held, x, edge);
@@ -818,8 +865,7 @@ impl App {
         let target = self.drop_group(n, i, x, edge);
         let bar = &self.st.cfg.bar;
         let current = bar.align(i);
-        let mut group: Vec<_> = self.screens[n].bar.iter()
-            .filter(|b| b.0 != i && bar.edge_of(b.0) == edge && bar.align(b.0) == target).collect();
+        let mut group: Vec<_> = self.screens[n].bar.iter().filter(|b| b.0 != i && bar.edge_of(b.0) == edge && bar.align(b.0) == target).collect();
         group.sort_by(|a, b| a.1.rect.x.total_cmp(&b.1.rect.x));
         let mut order = bar.order.clone();
         if !group.is_empty() {
@@ -829,7 +875,9 @@ impl App {
                 let width = self.screens[n].surface(Slot::Bar(i)).map_or(0.0, |s| s.rect.w);
                 let neighbours: Vec<_> = group.iter().map(|b| b.1.rect).collect();
                 let index = overlap_index(&neighbours, before, x, width, direction);
-                if index == before { return; }
+                if index == before {
+                    return;
+                }
                 index
             } else {
                 group.partition_point(|b| b.1.rect.cx() <= x)
@@ -883,15 +931,18 @@ impl App {
             self.slider_wheel = Some((s.clone(), accumulated % 120));
             let steps = accumulated / 120;
             if steps != 0 {
-                let range = match s { Slide::Scale | Slide::TrayScale => 42.0, Slide::Tint => 65.0, _ => 100.0 };
+                let range = match s {
+                    Slide::Scale | Slide::TrayScale => 42.0,
+                    Slide::Tint => 65.0,
+                    _ => 100.0,
+                };
                 self.slide_to(&s, (value + steps as f32 / range).clamp(0.0, 1.0));
                 self.slide_end(&s);
             }
             return;
         }
         self.slider_wheel = None;
-        if delta < 0 && !self.st.search_expanded && !self.st.draft(Field::Search).trim().is_empty()
-            && self.screens[n].surface(slot).is_some_and(|s| s.what == What::Start) {
+        if delta < 0 && !self.st.search_expanded && !self.st.draft(Field::Search).trim().is_empty() && self.screens[n].surface(slot).is_some_and(|s| s.what == What::Start) {
             return self.expand_search();
         }
         let bar = matches!(self.screens[n].surface(slot).map(|s| &s.what), Some(What::Island(Island::Status)));
@@ -910,7 +961,9 @@ impl App {
             s.page.scroll(cx, &what, -delta as f32 / 120.0 * NOTCH)
         });
         self.hover = None;
-        if matches!(self.grab, Grab::Pin(_)) { return self.preview_pin(n, x, y); }
+        if matches!(self.grab, Grab::Pin(_)) {
+            return self.preview_pin(n, x, y);
+        }
         self.point(n, Some((x, y)));
         self.point_clip();
     }
@@ -1009,7 +1062,9 @@ impl App {
         let Some(f) = self.st.field else { return };
         self.show_focus(None);
         if matches!(f, Field::GridColumns | Field::GridRows | Field::TrayColumns | Field::TrayRows) {
-            if !matches!(c, '1'..='9') { return; }
+            if !matches!(c, '1'..='9') {
+                return;
+            }
             self.st.drafts.insert(f, TextBox::new(&c.to_string()));
         } else {
             self.st.drafts.entry(f).or_default().insert(c.encode_utf8(&mut [0; 4]));
@@ -1025,16 +1080,26 @@ impl App {
                     self.set(|c| {
                         if matches!(f, Field::TrayColumns | Field::TrayRows) {
                             c.bar.tray_auto = false;
-                            if f == Field::TrayColumns { c.bar.tray_columns = value; } else { c.bar.tray_rows = value; }
+                            if f == Field::TrayColumns {
+                                c.bar.tray_columns = value;
+                            } else {
+                                c.bar.tray_rows = value;
+                            }
                             return;
                         }
                         c.bar.start_grid = smooth_core::config::StartGrid::Manual;
-                        if f == Field::GridColumns { c.bar.grid_columns = value; } else { c.bar.grid_rows = value; }
+                        if f == Field::GridColumns {
+                            c.bar.grid_columns = value;
+                        } else {
+                            c.bar.grid_rows = value;
+                        }
                     });
                 }
             }
             Field::Search => {
-                if self.st.draft(f).trim().is_empty() { self.st.search_expanded = false; }
+                if self.st.draft(f).trim().is_empty() {
+                    self.st.search_expanded = false;
+                }
                 (self.st.results, self.st.selected) = (crate::search::results(&self.st, self.st.draft(f)), 0);
                 self.later(Tick::Files, 120);
                 self.dirty |= topic::SEARCH;
@@ -1083,7 +1148,9 @@ impl App {
             VK_TAB => return self.step(if shift { -1 } else { 1 }),
             VK_UP | VK_DOWN if menu => return self.step(if k == VK_UP { -1 } else { 1 }),
             VK_UP | VK_DOWN if searching && self.focus.is_none() => {
-                if !self.st.search_expanded { self.expand_search(); }
+                if !self.st.search_expanded {
+                    self.expand_search();
+                }
                 let n = self.st.results.len().min(crate::views::start::ROWS);
                 if n > 0 {
                     self.st.selected = (self.st.selected + if k == VK_UP { n - 1 } else { 1 }) % n;
@@ -1503,7 +1570,6 @@ impl App {
     }
 }
 
-
 fn first_tray<'a>(mut spots: impl Iterator<Item = (Place, &'a Act)>) -> Option<Place> {
     spots.find_map(|(p, a)| matches!(a, Act::Tray(_)).then_some(p))
 }
@@ -1518,7 +1584,6 @@ fn pointer_moved(origin: &mut Option<(i32, i32)>, at: (i32, i32)) -> bool {
         None => true,
     }
 }
-
 
 #[cfg(test)]
 mod tests {
@@ -1544,11 +1609,12 @@ mod tests {
     }
 }
 
-
 // A small reversal after a swap must not immediately swap the same pair back.
 fn reorder_direction(pivot: &mut f32, x: f32) -> f32 {
     let delta = x - *pivot;
-    if delta.abs() < 8.0 { return 0.0; }
+    if delta.abs() < 8.0 {
+        return 0.0;
+    }
     *pivot = x - delta.signum() * 8.0;
     delta.signum()
 }
@@ -1560,7 +1626,7 @@ fn overlap_index(row: &[Rect], mut index: usize, x: f32, width: f32, direction: 
             index += 1;
         }
     } else if direction < 0.0 {
-        while index > 0 && x - width * 0.5 <= row[index-1].right() - depth(row[index-1]) {
+        while index > 0 && x - width * 0.5 <= row[index - 1].right() - depth(row[index - 1]) {
             index -= 1;
         }
     }
@@ -1584,7 +1650,11 @@ fn magnetic_overlap_uses_both_edges_of_wide_islands() {
 }
 
 fn preview_close_delay(slot: Option<Slot>, has_windows: bool) -> Option<u64> {
-    if slot == Some(Slot::Pop) || has_windows { None } else { Some(300) }
+    if slot == Some(Slot::Pop) || has_windows {
+        None
+    } else {
+        Some(300)
+    }
 }
 
 #[test]
@@ -1598,13 +1668,16 @@ fn hover_preview_waits_over_start_and_stays_for_open_apps_and_thumbnails() {
 
 fn preview_edge(y: f32, height: f32) -> Option<Edge> {
     let band = (height * 0.2).min(70.0);
-    if y <= band { Some(Edge::Top) }
-    else if y >= height - band { Some(Edge::Bottom) }
-    else { None }
+    if y <= band {
+        Some(Edge::Top)
+    } else if y >= height - band {
+        Some(Edge::Bottom)
+    } else {
+        None
+    }
 }
 
-fn preview_rows(bar: &smooth_core::config::Bar, width: f32, places: &mut [(Island, Rect)],
-    held: Island, x: f32, destination: Option<Edge>) -> Option<(Vec<Island>, BarAlign)> {
+fn preview_rows(bar: &smooth_core::config::Bar, width: f32, places: &mut [(Island, Rect)], held: Island, x: f32, destination: Option<Edge>) -> Option<(Vec<Island>, BarAlign)> {
     use crate::layout::repack;
     // Measure against the closed row so the opening itself cannot change the drop target.
     for &side in Edge::ALL {
@@ -1622,7 +1695,7 @@ fn preview_rows(bar: &smooth_core::config::Bar, width: f32, places: &mut [(Islan
     if !row.is_empty() {
         next.order.retain(|i| *i != held);
         let index = row.partition_point(|p| p.1.cx() <= x);
-        let neighbour = row[index.min(row.len()-1)].0;
+        let neighbour = row[index.min(row.len() - 1)].0;
         let at = next.order.iter().position(|i| *i == neighbour)?;
         next.order.insert(at + usize::from(index == row.len()), held);
     }
@@ -1640,8 +1713,7 @@ fn detached_rows_close_and_preview_without_changing_config() {
             bar.edges.insert(i, if matches!(i, Tray | Settings) { dest } else { source });
             bar.alignment.insert(i, BarAlign::Right);
         }
-        let mut places = [Memory, Status, ScreenTime, Tray, Settings].map(|i|
-            (i, rect(0.0, 0.0, if i == Status { 300.0 } else { 46.0 }, 46.0)));
+        let mut places = [Memory, Status, ScreenTime, Tray, Settings].map(|i| (i, rect(0.0, 0.0, if i == Status { 300.0 } else { 46.0 }, 46.0)));
         assert_eq!(preview_edge(540.0, 1080.0), None);
         assert!(preview_rows(&bar, 1920.0, &mut places, Status, 1859.0, None).is_none());
         assert_eq!(places[2].1.x - places[0].1.right(), 8.0);
@@ -1659,15 +1731,27 @@ fn magnetic_group(x: f32, width: f32, current: BarAlign, over: Option<BarAlign>)
     use BarAlign::*;
     // Near the three anchors the pointer always wins, even on crowded screens.
     let zone = (width * 0.06).min(64.0);
-    if x <= zone { return Left; }
-    if x >= width - zone { return Right; }
-    if (x - width / 2.0).abs() <= zone { return Center; }
-    if let Some(align) = over.filter(|&a| a != Spread) { return align; }
+    if x <= zone {
+        return Left;
+    }
+    if x >= width - zone {
+        return Right;
+    }
+    if (x - width / 2.0).abs() <= zone {
+        return Center;
+    }
+    if let Some(align) = over.filter(|&a| a != Spread) {
+        return align;
+    }
     let deadband = (width * 0.025).min(24.0);
     let offset = |a| if current == a { deadband } else { -deadband };
-    if x < width * 0.25 + offset(Left) { Left }
-    else if x > width * 0.75 - offset(Right) { Right }
-    else { Center }
+    if x < width * 0.25 + offset(Left) {
+        Left
+    } else if x > width * 0.75 - offset(Right) {
+        Right
+    } else {
+        Center
+    }
 }
 
 #[test]
@@ -1690,9 +1774,7 @@ fn magnetic_pull(edge: Edge, dy: f32, loose: bool) -> (f32, bool) {
     let d = (dy * sign).max(0.0);
     const DETACH: f32 = 72.0;
     const STRETCH: f32 = 6.0;
-    let offset = if d <= DETACH { d * STRETCH / DETACH } else {
-        d - (DETACH - STRETCH) * (1.0 - (d - DETACH) / 96.0).max(0.0)
-    };
+    let offset = if d <= DETACH { d * STRETCH / DETACH } else { d - (DETACH - STRETCH) * (1.0 - (d - DETACH) / 96.0).max(0.0) };
     (offset * sign, loose || d > DETACH)
 }
 

@@ -31,6 +31,7 @@ pub fn size(st: &State, ctx: Ctx, w: &What) -> (f32, f32) {
             Island::Ai => (404.0, (PAD * 2.0 + 34.0 + if plans(st).next().is_none() { 210.0 } else { plans_height(st) - 10.0 }).min(max).min(620.0)),
             Island::Github => (400.0, 260.0),
             Island::ScreenTime => (350.0, PAD * 2.0 + 40.0 + 60.0 + 118.0 + 8.0 + 6.0 * 38.0),
+            Island::Wallpaper if st.frame.enabled => super::wallpaper::size(st, ctx),
             Island::Wallpaper => (440.0, 460.0f32.min(max)),
             Island::Apps => {
                 let n = st.tasks.len().saturating_sub(ctx.apps).max(1);
@@ -143,6 +144,9 @@ pub fn draw(ui: &mut Ui, w: &What) {
         Island::Github => github(ui, a),
         Island::ScreenTime => screen(ui, a),
         Island::Wallpaper => {
+            if st.frame.enabled {
+                return super::wallpaper::draw(ui, a);
+            }
             title(ui, &mut a, tr("Wallpaper"), "");
             a.cut_top(4.0);
             let foot = a.cut_bottom(34.0);
@@ -518,7 +522,9 @@ pub fn body(ui: &mut Ui, w: &What) {
             ui.p.fill(badge, 9.0, if active { c.accent } else { c.raised });
             ui.center(&layout.code, badge, 12.0, 600, if active { c.on_accent } else { c.text });
             line.cut_left(12.0);
-            if active { ui.p.icon(g::CHECK, line.cut_right(20.0), 13.0, c.accent); }
+            if active {
+                ui.p.icon(g::CHECK, line.cut_right(20.0), 13.0, c.accent);
+            }
             ui.text(&layout.title, line, 13.0, 500, c.text);
             ui.spot(row, &layout.title, 14.0, Act::SelectLayout(layout.id)).role = Role::Radio(active);
         }
@@ -534,6 +540,9 @@ pub fn body(ui: &mut Ui, w: &What) {
     }
     if *w != What::Widget(Island::Wallpaper) {
         return;
+    }
+    if st.frame.enabled {
+        return super::wallpaper::body(ui, a);
     }
     for row in st.wallpapers.chunks(3) {
         for (p, r) in row.iter().zip(a.cut_top(88.0).columns(3, 8.0)) {

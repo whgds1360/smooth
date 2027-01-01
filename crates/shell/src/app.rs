@@ -88,6 +88,8 @@ pub enum Tick {
     Update,
     /// What an update has left behind can go.
     Clean,
+    FrameStartup,
+    FrameFlush,
     Save,
     Restyle,
     Display,
@@ -599,7 +601,7 @@ impl App {
                 }
             }
             Tick::HideLanguages => {
-                use windows::Win32::UI::Input::KeyboardAndMouse::{VK_LWIN, VK_RWIN, VK_MENU};
+                use windows::Win32::UI::Input::KeyboardAndMouse::{VK_LWIN, VK_MENU, VK_RWIN};
                 if self.shown.languages.is_some() || (self.soft && self.panel() == Some(&What::Languages)) {
                     let held = match self.layout_hold {
                         Some(true) => win::held(VK_LWIN) || win::held(VK_RWIN),
@@ -623,9 +625,14 @@ impl App {
                 let moving = if down {
                     let start = *self.desktop_start.get_or_insert(pos);
                     start.0.abs_diff(pos.0).max(start.1.abs_diff(pos.1)) >= 4
-                } else { self.desktop_start = None; false };
+                } else {
+                    self.desktop_start = None;
+                    false
+                };
                 let icons = crate::selection::sample(active && (!moving || wins::desktop_selecting()));
-                for screen in &mut self.screens { screen.dim_selected(&self.st, &icons); }
+                for screen in &mut self.screens {
+                    screen.dim_selected(&self.st, &icons);
+                }
                 self.after(Tick::DesktopDrag, if down { 16 } else { 60 });
             }
             Tick::KeyboardLanguage => {
@@ -703,7 +710,9 @@ impl App {
                 let look = &self.st.cfg.look;
                 if !self.run.trial && (look.transparent_explorer || look.transparent_console) {
                     self.opacity.sync(&self.st.wins, look, &self.gfx.compositor, self.st.look.transparency);
-                    if self.opacity.active() { self.after(Tick::GlassPosition, 32); }
+                    if self.opacity.active() {
+                        self.after(Tick::GlassPosition, 32);
+                    }
                 }
                 self.look_around();
                 self.after(Tick::Look, 2000);
@@ -795,12 +804,34 @@ impl App {
             }
             Tick::Update => {
                 if self.st.cfg.general.updates {
-                    if !self.st.update.busy() && self.st.update.stage != Stage::Looking { crate::update::look(&self.link, false); }
+                    if !self.st.update.busy() && self.st.update.stage != Stage::Looking {
+                        crate::update::look(&self.link, false);
+                    }
                     self.after(Tick::Update, LOOK);
                 }
             }
             Tick::Clean if self.st.update.busy() => {}
             Tick::Clean => crate::update::clean(),
+            Tick::FrameFlush => {
+                if let Err(e) = self.st.library.flush() {
+                    self.say("Frame Rust", &e);
+                }
+            }
+            Tick::FrameStartup => {
+                if self.st.frame.enabled && !self.st.frame.busy {
+                    if !self.st.frame.ready {
+                        self.frame_notice(crate::frame::label(
+                            "Установить необязательный плагин живых обоев? Нажмите для выбора.",
+                            "Install the optional live wallpaper plugin? Click to choose.",
+                            "Zainstalować opcjonalną wtyczkę tapet? Kliknij, aby wybrać.",
+                        ));
+                    } else if self.st.frame.path.is_none() {
+                        self.frame_notice(crate::frame::label("Установить или указать папку в плагинах", "Install or choose a folder in Plugins", "Zainstaluj lub wybierz folder we wtyczkach"));
+                    } else {
+                        self.st.frame.start(crate::frame::Action::Auto, &self.link);
+                    }
+                }
+            }
             Tick::Save => self.save(),
             Tick::Restyle => self.restyle(),
             Tick::Display => self.rebuild(),
@@ -1016,12 +1047,12 @@ impl App {
             Msg::Track(t) => {
                 if let Some(song) = &t {
                     let key = (song.app.clone(), song.title.clone(), song.artist.clone());
-                    if st.dismissed.as_ref() == Some(&key) && !song.playing { return; }
+                    if st.dismissed.as_ref() == Some(&key) && !song.playing {
+                        return;
+                    }
                     st.dismissed = None;
                 }
-                let changed = st.track.as_ref().zip(t.as_ref()).is_some_and(|(a, b)| {
-                    (&a.app, &a.title, &a.artist) != (&b.app, &b.title, &b.artist)
-                });
+                let changed = st.track.as_ref().zip(t.as_ref()).is_some_and(|(a, b)| (&a.app, &a.title, &a.artist) != (&b.app, &b.title, &b.artist));
                 let new = t.as_ref().and_then(|t| t.cover.clone());
                 let pending = new.is_none() && st.cover.is_some();
                 if let Some(p) = new {
@@ -1041,8 +1072,14 @@ impl App {
                 }
                 st.track = t;
                 let animate = st.swipe.is_some();
-                if pending { self.after(Tick::CoverExpiry, 1000); } else { self.cancel(Tick::CoverExpiry); }
-                if animate { self.after(Tick::CoverFrame, 16); }
+                if pending {
+                    self.after(Tick::CoverExpiry, 1000);
+                } else {
+                    self.cancel(Tick::CoverExpiry);
+                }
+                if animate {
+                    self.after(Tick::CoverFrame, 16);
+                }
                 self.dirty |= topic::MEDIA;
             }
             Msg::Levels(v) => {
@@ -1210,6 +1247,18 @@ impl App {
                 }
                 self.limits();
             }
+            Msg::Frame(event) => {
+                let old = self.st.frame.path.clone();
+                let notice = self.st.frame.receive(event);
+                if old != self.st.frame.path {
+                    self.st.library.reset();
+                }
+                if let Some(message) = notice {
+                    self.frame_notice(&message);
+                }
+                self.dirty |= topic::VIEW;
+                self.dirty |= topic::UPDATE;
+            }
             Msg::Release(manual, a) => self.newest(manual, a),
             Msg::Fetched(v) => {
                 if st.update.busy() {
@@ -1246,6 +1295,68 @@ impl App {
                     self.restyle();
                 }
                 self.dirty |= topic::WALL;
+            }
+            Msg::Library(id, result) => {
+                if id == st.library.scan_id && st.frame.enabled {
+                    match result {
+                        Ok(items) => {
+                            st.library.entries = items;
+                            st.library.status = crate::frame::label("Нет доступных обоев", "No wallpapers available", "Brak tapet").into();
+                        }
+                        Err(e) => st.library.status = e,
+                    }
+                    self.dirty |= topic::WALL | topic::VIEW;
+                }
+            }
+            Msg::FrameError(id, e) => {
+                if id == st.library.request {
+                    self.say("Frame Rust", &e)
+                }
+            }
+            Msg::FrameClosed(id, err) => {
+                if id == st.library.request {
+                    let entries = std::mem::take(&mut st.library.entries);
+                    st.library.reset();
+                    st.library.entries = entries;
+                    self.dirty |= topic::VIEW | topic::WALL;
+                    if let Some(e) = err {
+                        self.say("Frame Rust", &e)
+                    }
+                }
+            }
+            Msg::Playback(id, player) => {
+                if st.frame.enabled && id == st.library.request {
+                    let changed = st.library.player.as_ref().map(|p| &p.path) != player.as_ref().map(|p| &p.path);
+                    if changed || (!st.library.editing && !st.library.sounding) {
+                        if changed {
+                            st.library.expanded.clear();
+                            st.library.settings = false;
+                            st.library.editing = false;
+                            st.library.sounding = false;
+                        }
+                        st.library.draft = player.as_ref().map(|p| p.options);
+                        if changed && matches!(st.field, Some(Field::WallText(_))) {
+                            st.field = None;
+                        }
+                        st.drafts.retain(|f, _| !matches!(f, Field::WallText(_)) || Some(*f) == st.field);
+                        if let Some(p) = &player {
+                            for (i, v) in p.fields.iter().enumerate().filter(|(_, v)| v.is_input()) {
+                                st.drafts.entry(Field::WallText(i)).or_insert_with(|| TextBox::new(v.value.as_str().unwrap_or("")));
+                            }
+                        }
+                        st.library.player = player;
+                        self.dirty |= topic::VIEW | topic::WALL;
+                        if let Some(p) = st.library.player.as_ref().filter(|_| changed) {
+                            let key = crate::library::key(&p.path);
+                            let recent = &mut st.cfg.bar.wallpaper_recent;
+                            recent.retain(|v| v != &key);
+                            recent.insert(0, key);
+                            recent.truncate(500);
+                            self.unsaved.config = true;
+                            self.after(Tick::Save, 400);
+                        }
+                    }
+                }
             }
             Msg::Wallpapers(v) => {
                 st.wallpapers = v;
@@ -1479,7 +1590,9 @@ impl App {
         if !self.run.trial {
             self.accents.sync(&list, &self.st.cfg.look, self.st.accent);
             self.opacity.sync(&list, &self.st.cfg.look, &self.gfx.compositor, self.st.look.transparency);
-            if self.opacity.active() { self.after(Tick::GlassPosition, 32); }
+            if self.opacity.active() {
+                self.after(Tick::GlassPosition, 32);
+            }
         }
         let st = &mut self.st;
         let apps: Vec<(&str, &str)> = st.apps.iter().map(|a| (a.id.as_str(), a.target.as_str())).collect();
@@ -1571,8 +1684,7 @@ impl App {
             // Shown by the pointer at the edge; hidden again once the pointer is elsewhere.
             let near = (!covered.contains(&m) || self.start_edges(m)) && !self.dragging_outside() && self.screens.iter().any(|s| s.m.id == m && self.near(s) && self.pointer_edge(s) == edge);
             // Covered rows are held by their own panels below, never by a panel on the opposite edge.
-            let busy = !matches!(self.grab, crate::input::Grab::None)
-                || (self.st.cfg.bar.hide != Hide::Covered && (self.shown.panel.is_some() || self.shown.menu.is_some()));
+            let busy = !matches!(self.grab, crate::input::Grab::None) || (self.st.cfg.bar.hide != Hide::Covered && (self.shown.panel.is_some() || self.shown.menu.is_some()));
             if (!near && !busy) || (self.st.cfg.bar.hide == Hide::Covered && !covered.contains(&m) && !self.reached.contains(&(m, edge))) {
                 self.revealed = None;
             } else {
@@ -1584,8 +1696,7 @@ impl App {
     }
     // Let Start own its monitor edges temporarily, even over a fullscreen window.
     pub fn start_edges(&self, id: isize) -> bool {
-        !self.game && self.st.cfg.bar.hide == Hide::Covered
-            && self.shown.panel.as_ref().is_some_and(|p| p.monitor == id && p.what == What::Start)
+        !self.game && self.st.cfg.bar.hide == Hide::Covered && self.shown.panel.as_ref().is_some_and(|p| p.monitor == id && p.what == What::Start)
     }
     /// Show as much of the bar on each screen as is wanted there.
     pub fn aside(&mut self) {
@@ -1621,16 +1732,20 @@ impl App {
                 Side::Here
             } else if self.st.cfg.bar.hide != Hide::Never && (!full || scene.used || languages) {
                 let bar = &self.st.cfg.bar;
-                let active = self.shown.panel.as_ref().or(self.shown.menu.as_ref()).filter(|p| p.monitor == id && scene.used).map(|p| {
-                    match &p.what {
-                        What::Start if bar.order.contains(&Island::Apps) => bar.edge_of(Island::Apps),
-                        What::Quick(Quick::Tray) if bar.order.contains(&Island::Tray) => bar.edge_of(Island::Tray),
-                        What::Widget(i) => bar.edge_of(*i),
-                        What::Windows(_) => bar.edge_of(Island::Apps),
-                        What::Languages | What::Weather | What::Quick(_) => bar.edge_of(Island::Status),
-                        What::Menu(_) => if p.from.cy() < s.ctx.h * 0.5 { Edge::Top } else { Edge::Bottom },
-                        _ => bar.edge_of(Island::Status),
+                let active = self.shown.panel.as_ref().or(self.shown.menu.as_ref()).filter(|p| p.monitor == id && scene.used).map(|p| match &p.what {
+                    What::Start if bar.order.contains(&Island::Apps) => bar.edge_of(Island::Apps),
+                    What::Quick(Quick::Tray) if bar.order.contains(&Island::Tray) => bar.edge_of(Island::Tray),
+                    What::Widget(i) => bar.edge_of(*i),
+                    What::Windows(_) => bar.edge_of(Island::Apps),
+                    What::Languages | What::Weather | What::Quick(_) => bar.edge_of(Island::Status),
+                    What::Menu(_) => {
+                        if p.from.cy() < s.ctx.h * 0.5 {
+                            Edge::Top
+                        } else {
+                            Edge::Bottom
+                        }
                     }
+                    _ => bar.edge_of(Island::Status),
                 });
                 let preview = matches!(self.panel(), Some(What::Settings(_)));
                 Side::covered_rows(bar, Scene { used: preview, revealed: false, ..scene }, active, languages, |e| {
@@ -1669,9 +1784,10 @@ impl App {
     /// How far the pointer is from the edge the bar is at, if it is on that screen.
     pub fn depth(&self, s: &Overlay) -> Option<i32> {
         let (x, y) = self.pointer();
-        if util::monitor_at(x, y) != s.m.id { return None; }
-        Edge::ALL.iter().filter(|&&e| self.st.cfg.bar.occupied(e))
-            .map(|&e| if e == Edge::Bottom { s.m.y + s.m.h - y } else { y - s.m.y }).min()
+        if util::monitor_at(x, y) != s.m.id {
+            return None;
+        }
+        Edge::ALL.iter().filter(|&&e| self.st.cfg.bar.occupied(e)).map(|&e| if e == Edge::Bottom { s.m.y + s.m.h - y } else { y - s.m.y }).min()
     }
     /// Where along the bar the pointer is, if it is on that screen.
     fn along(&self, s: &Overlay) -> Option<f32> {
@@ -1680,12 +1796,15 @@ impl App {
     }
     // Dragging a title bar to the top edge must not summon the bar over it.
     fn dragging_outside(&self) -> bool {
-        self.st.cfg.bar.hide == Hide::Covered && matches!(self.grab, crate::input::Grab::None)
-            && unsafe { GetAsyncKeyState(VK_LBUTTON.0 as i32) < 0 || GetAsyncKeyState(VK_RBUTTON.0 as i32) < 0 }
+        self.st.cfg.bar.hide == Hide::Covered && matches!(self.grab, crate::input::Grab::None) && unsafe { GetAsyncKeyState(VK_LBUTTON.0 as i32) < 0 || GetAsyncKeyState(VK_RBUTTON.0 as i32) < 0 }
     }
 
     pub fn pointer_edge(&self, s: &Overlay) -> Edge {
-        if self.pointer().1 < s.m.y + s.m.h / 2 { Edge::Top } else { Edge::Bottom }
+        if self.pointer().1 < s.m.y + s.m.h / 2 {
+            Edge::Top
+        } else {
+            Edge::Bottom
+        }
     }
 
     pub fn at_edge(&self, s: &Overlay) -> bool {
@@ -1793,7 +1912,9 @@ impl App {
         let repeated = (standalone || self.shown.languages.is_some()) && self.layout_target == front;
         let current = if repeated { self.st.current_layout } else { keys::current_layout(front) };
         let list = keys::layouts();
-        if list.is_empty() { return; }
+        if list.is_empty() {
+            return;
+        }
         let index = list.iter().position(|l| l.id == current).map_or(0, |i| (i + 1) % list.len());
         let next = &list[index];
         keys::select_layout(front, next.id);
@@ -1801,7 +1922,9 @@ impl App {
         self.st.current_layout = next.id;
         self.dirty |= topic::CLOCK;
         self.after(Tick::KeyboardLanguage, 60);
-        if hold.is_none() { return; }
+        if hold.is_none() {
+            return;
+        }
         let monitor = self.shown.menu.as_ref().or(self.shown.panel.as_ref()).map_or_else(|| self.here(), |p| p.monitor);
         if let Some(from) = self.screen(monitor).and_then(|s| s.island(Island::Status)) {
             self.st.layouts = list;
@@ -1871,6 +1994,7 @@ impl App {
                 }
             }
             What::Update if self.st.cfg.general.updates && self.st.update.release.is_none() => self.look_for_update(),
+            What::Widget(Island::Wallpaper) if self.st.frame.enabled && self.st.frame.ready => self.st.library.load(self.st.frame.path.clone(), &self.link),
             What::Widget(Island::Wallpaper) => jobs::wallpapers(&self.link),
             What::Widget(Island::Ai) => self.after(Tick::Limits, 0),
             What::Widget(Island::ScreenTime) => {
@@ -1882,6 +2006,10 @@ impl App {
                 self.later(Tick::Stats, 0);
             }
             What::Settings(_) => {
+                let setup = matches!(w, What::Settings(crate::state::Page::Plugins)) && self.st.frame.enabled && (!self.st.frame.ready || self.st.frame.path.is_none());
+                self.st.frame.details = setup;
+                self.st.frame.expanded = false;
+                self.st.frame.pending = (setup && self.st.frame.ready).then_some((crate::frame::STABLE, false));
                 let c = &self.st.cfg;
                 for (f, t) in [(Field::Name, &c.general.name), (Field::Font, &c.look.font), (Field::Github, &c.feeds.github)] {
                     self.st.drafts.insert(f, TextBox::new(t));
@@ -2166,6 +2294,9 @@ impl App {
         self.after(Tick::Update, if news == Some(News::Updated) { 1000 } else { 40_000 });
         // By then the old copy has seen that this one is well.
         self.after(Tick::Clean, 40_000);
+        if !self.run.hands_off && !self.run.trial {
+            self.after(Tick::FrameStartup, 15_000);
+        }
         let own = own.to_string();
         match news {
             Some(News::Updated) => self.say_update(&tr("Smooth is now {}").replace("{}", &own), tr("Click to see what is new")),
@@ -2174,6 +2305,12 @@ impl App {
         }
     }
     /// A word about a version; a click on it shows more.
+    fn frame_notice(&mut self, text: &str) {
+        self.say("Frame Rust", text);
+        if let Some(t) = &mut self.st.toast {
+            t.to = To::Plugins;
+        }
+    }
     fn say_update(&mut self, title: &str, body: &str) {
         self.say(title, body);
         if let Some(t) = &mut self.st.toast {
@@ -2189,7 +2326,9 @@ impl App {
         }
     }
     fn newest(&mut self, manual: bool, a: Answer) {
-        if !manual && (!self.st.cfg.general.updates || self.st.update.stage == Stage::Looking || self.panel() == Some(&What::Update)) { return; }
+        if !manual && (!self.st.cfg.general.updates || self.st.update.stage == Stage::Looking || self.panel() == Some(&What::Update)) {
+            return;
+        }
         let u = &mut self.st.update;
         if u.busy() {
             return;
@@ -2205,7 +2344,11 @@ impl App {
                 u.selected_build = (win11 == u.recommended11).then_some(win11);
                 u.looked = Some(util::local_now());
             }
-            Answer::Nothing => { u.release = None; u.alternate = None; u.looked = Some(util::local_now()); }
+            Answer::Nothing => {
+                u.release = None;
+                u.alternate = None;
+                u.looked = Some(util::local_now());
+            }
             Answer::Silence => {
                 if asked {
                     u.stage = Stage::Failed(tr("GitHub does not answer").into());
@@ -2216,7 +2359,9 @@ impl App {
         self.dirty |= topic::UPDATE;
         // Told once for each version, and not while somebody wants quiet. A later look tells it then.
         let Some(v) = self.st.update.newer().map(|r| r.version) else { return };
-        if manual { self.open(What::Update, None, None); }
+        if manual {
+            self.open(What::Update, None, None);
+        }
         let looking = asked || matches!(self.panel(), Some(What::Update));
         if (looking || !self.quiet() && !self.game) && self.memory.tell(v) {
             let _ = store::save(&crate::update::memory_file(), &self.memory);
@@ -2330,7 +2475,9 @@ impl App {
             self.after(Tick::Update, 0);
         } else if was.general.updates && !now.general.updates {
             self.cancel(Tick::Update);
-            if !self.st.update.busy() { self.st.update = Default::default(); }
+            if !self.st.update.busy() {
+                self.st.update = Default::default();
+            }
         }
         if was.feeds.github != now.feeds.github {
             self.st.github.clear();
@@ -2378,6 +2525,7 @@ impl App {
         self.quit = true;
     }
     fn leave(&mut self) {
+        self.st.library.reset();
         if self.run.startup {
             win::sign_in_icon(self.host, false);
         }

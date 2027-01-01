@@ -22,6 +22,7 @@ use windows::Win32::UI::WindowsAndMessaging::PostMessageW;
 
 /// Everything that arrives from other threads.
 pub enum Msg {
+    Frame(crate::frame::Event),
     Key(os::keys::Key),
     Track(Option<os::media::Track>),
     Levels([f32; os::audio::BANDS]),
@@ -64,6 +65,10 @@ pub enum Msg {
     Agents(Option<Vec<Agent>>),
     /// A small picture of the desktop, its colour, and blurred ones for glass, by screen.
     Wallpaper(Pixels, Option<Color>, Vec<(isize, Pixels)>),
+    Library(u64, Result<Vec<crate::library::Entry>, String>),
+    Playback(u64, Option<crate::library::Player>),
+    FrameClosed(u64, Option<String>),
+    FrameError(u64, String),
     Wallpapers(Vec<String>),
     ChosenIcon(String, String),
     /// Colour under the pointer while picking; `true` when it was clicked.

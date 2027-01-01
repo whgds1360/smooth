@@ -32,6 +32,7 @@ fn page(p: Page) -> (char, &'static str) {
         Page::Feeds => (g::GLOBE, tr("Clock and status")),
         Page::Item(i) => (g::APPS, island_name(i)),
         Page::Privacy => (g::SHIELD, tr("Privacy")),
+        Page::Plugins => ('\u{E74C}', crate::frame::label("Плагины", "Plugins", "Wtyczki")),
         Page::About => (g::INFO, tr("About")),
     }
 }
@@ -77,11 +78,15 @@ pub fn draw(ui: &mut Ui, p: Page) {
     let mut a = a.inset(26.0, 16.0);
     let mut head = a.cut_top(42.0);
     ui.icon_button(head.cut_right(34.0).center(32.0, 32.0), g::CLOSE, tr("Close"), Act::Close);
-    if nested || matches!(p, Page::AppLook { .. }) {
+    let plugin = p == Page::Plugins && ui.st.frame.enabled && ui.st.frame.details;
+    if plugin {
+        ui.icon_button(head.cut_left(40.0).center(32.0, 32.0), g::BACK, tr("Back"), Act::Frame(crate::frame::Action::Details));
+        head.cut_left(6.0);
+    } else if nested || matches!(p, Page::AppLook { .. }) {
         ui.icon_button(head.cut_left(40.0).center(32.0, 32.0), g::BACK, tr("Back"), Act::Open(What::Settings(if nested { Page::Bar } else { Page::Look })));
         head.cut_left(6.0);
     }
-    ui.text(page(p).1, head, 20.0, 600, c.text);
+    ui.text(if plugin { "Frame Rust" } else { page(p).1 }, head, 20.0, 600, c.text);
     a.cut_top(8.0);
     // Measure the page by laying it out without painting.
     let h = {
@@ -169,15 +174,19 @@ impl List<'_, '_, '_> {
     fn motion_pick(&mut self, title: &str, hint: &str, items: &[Pick]) {
         let h = self.ui.p.shared().measure(hint, 12.5, 400, Some(self.a.w - ROW_PAD * 2.0)).1;
         let r = self.a.cut_top(93.0 + h).inset(0.0, 3.0);
-        if self.dry { return; }
+        if self.dry {
+            return;
+        }
         self.ui.p.fill(r, ROW_RADIUS, self.ui.c.card);
         let mut a = r.inset(ROW_PAD, 8.0);
         self.ui.text(title, a.cut_top(23.0), 13.5, 600, self.ui.c.text);
         a.cut_top(4.0);
-        let values: Vec<_> = items.iter().map(|(label,on,f)| (label.to_string(), *on, Act::Set(f.clone()))).collect();
+        let values: Vec<_> = items.iter().map(|(label, on, f)| (label.to_string(), *on, Act::Set(f.clone()))).collect();
         let start = self.ui.out.spots.len();
         self.ui.segments(a.cut_top(36.0), &values);
-        for spot in &mut self.ui.out.spots[start..] { spot.detail = title.into(); }
+        for spot in &mut self.ui.out.spots[start..] {
+            spot.detail = title.into();
+        }
         a.cut_top(6.0);
         self.ui.para(hint, a, 12.5, self.ui.c.dim);
     }
@@ -250,7 +259,9 @@ fn alignment(l: &mut List, expanded: bool) {
             let on = target.map_or_else(|| bar.order.iter().all(|&i| bar.align(i) == align), |i| bar.align(i) == align);
             let act = Act::Set(Rc::new(move |c| {
                 for &i in &c.bar.order {
-                    if target.is_none_or(|t| t == i) { c.bar.alignment.insert(i, align); }
+                    if target.is_none_or(|t| t == i) {
+                        c.bar.alignment.insert(i, align);
+                    }
                 }
             }));
             (label.to_owned(), on, act)
@@ -265,19 +276,27 @@ fn alignment(l: &mut List, expanded: bool) {
         let start = l.ui.out.spots.len();
         let edges = [(tr("Top"), Edge::Top), (tr("Bottom"), Edge::Bottom)].map(|(name, edge)| {
             let on = bar.order.iter().all(|&i| bar.edge_of(i) == edge);
-            (name.to_owned(), on, Act::Set(Rc::new(move |cfg| {
-                cfg.bar.edges.clear();
-                cfg.bar.edge = edge;
-            })))
+            (
+                name.to_owned(),
+                on,
+                Act::Set(Rc::new(move |cfg| {
+                    cfg.bar.edges.clear();
+                    cfg.bar.edge = edge;
+                })),
+            )
         });
         l.ui.segments(q.cut_right(144.0), &edges);
         l.ui.p.fill(q.cut_right(15.0).center(1.0, 20.0), 0.0, c.line);
         l.ui.text(all, q.cut_left(99.0), 13.0, 600, c.text);
         l.ui.segments(q, &choices(None));
-        for spot in &mut l.ui.out.spots[start..] { spot.detail = all.into(); }
+        for spot in &mut l.ui.out.spots[start..] {
+            spot.detail = all.into();
+        }
     }
     l.link(tr("Advanced settings"), if expanded { g::UP } else { g::DOWN }, if expanded { Page::Alignment } else { Page::Advanced });
-    if !expanded { return; }
+    if !expanded {
+        return;
+    }
     l.note(tr("Drag rows between lists or reorder them using the handle."));
     for (edge, label) in [(Edge::Top, tr("Upper row")), (Edge::Bottom, tr("Lower row"))] {
         let items: Vec<_> = bar.order.iter().copied().filter(|&i| bar.edge_of(i) == edge).collect();
@@ -296,7 +315,9 @@ fn alignment(l: &mut List, expanded: bool) {
         }
         for i in items {
             let row = l.a.cut_top(49.0);
-            if l.dry { continue; }
+            if l.dry {
+                continue;
+            }
             let r = row.inset(0.0, 3.0);
             l.ui.out.rows.push((row, RowTarget { edge, row: Some(i), after: false }));
             l.ui.p.fill(r, ROW_RADIUS, if st.moving_row == Some(i) { c.accent.alpha(0.2) } else { c.card });
@@ -310,13 +331,17 @@ fn alignment(l: &mut List, expanded: bool) {
             let spot = l.ui.spot(q, &name, 10.0, Act::None);
             spot.island = Some(i);
             for x in [6.0, 11.0] {
-                for y in [-5.0, 0.0, 5.0] { l.ui.p.circle(q.x + x, q.cy() + y, 1.4, c.dim); }
+                for y in [-5.0, 0.0, 5.0] {
+                    l.ui.p.circle(q.x + x, q.cy() + y, 1.4, c.dim);
+                }
             }
             q.cut_left(24.0);
             l.ui.text(name, q, 13.0, 400, c.text);
             let start = l.ui.out.spots.len();
             l.ui.segments(buttons, &choices(Some(i)));
-            for spot in &mut l.ui.out.spots[start..] { spot.detail = name.to_string(); }
+            for spot in &mut l.ui.out.spots[start..] {
+                spot.detail = name.to_string();
+            }
         }
     }
 }
@@ -359,21 +384,29 @@ fn rows(l: &mut List, p: Page) {
             l.pick(tr("Speed"), "", picks!(cfg.look.speed, look.speed; tr("Relaxed") => MotionSpeed::Relaxed, tr("Normal") => MotionSpeed::Normal, tr("Snappy") => MotionSpeed::Snappy));
             use IslandMotion as I;
             use PopupMotion as P;
-            l.motion_pick(tr("Island appearance"), tr(match cfg.look.island_motion {
-                I::Cursor => "Islands appear first near the pointer.",
-                I::Together => "All islands slide vertically at once.",
-                I::Center => "The middle islands appear first, then the outer ones.",
-                I::Instant => "Islands appear and disappear instantly.",
-            }), picks!(cfg.look.island_motion, look.island_motion;
-                tr("From cursor") => I::Cursor, tr("Together") => I::Together, tr("From center") => I::Center, tr("No animation") => I::Instant));
-            l.motion_pick(tr("Panel opening"), tr(match cfg.look.popup_motion {
-                P::Click => "Panels expand from where you click.",
-                P::Center => "Panels expand symmetrically from the middle.",
-                P::Slide => "Panels slide vertically without resizing.",
-                P::Fade => "Only the opacity changes.",
-                P::Instant => "Panels open and close instantly.",
-            }), picks!(cfg.look.popup_motion, look.popup_motion;
-                tr("From click") => P::Click, tr("From center") => P::Center, tr("Slide in") => P::Slide, tr("Fade in") => P::Fade, tr("No animation") => P::Instant));
+            l.motion_pick(
+                tr("Island appearance"),
+                tr(match cfg.look.island_motion {
+                    I::Cursor => "Islands appear first near the pointer.",
+                    I::Together => "All islands slide vertically at once.",
+                    I::Center => "The middle islands appear first, then the outer ones.",
+                    I::Instant => "Islands appear and disappear instantly.",
+                }),
+                picks!(cfg.look.island_motion, look.island_motion;
+                tr("From cursor") => I::Cursor, tr("Together") => I::Together, tr("From center") => I::Center, tr("No animation") => I::Instant),
+            );
+            l.motion_pick(
+                tr("Panel opening"),
+                tr(match cfg.look.popup_motion {
+                    P::Click => "Panels expand from where you click.",
+                    P::Center => "Panels expand symmetrically from the middle.",
+                    P::Slide => "Panels slide vertically without resizing.",
+                    P::Fade => "Only the opacity changes.",
+                    P::Instant => "Panels open and close instantly.",
+                }),
+                picks!(cfg.look.popup_motion, look.popup_motion;
+                tr("From click") => P::Click, tr("From center") => P::Center, tr("Slide in") => P::Slide, tr("Fade in") => P::Fade, tr("No animation") => P::Instant),
+            );
             if !st.look.animations {
                 l.note(tr("Animation effects are switched off in Windows, so everything appears at once here too."));
             }
@@ -398,11 +431,7 @@ fn rows(l: &mut List, p: Page) {
             l.section(tr("Position"));
             l.link(tr("Alignment"), g::RIGHT, Page::Alignment);
             l.toggle(tr("On every screen"), "", cfg.bar.all_screens, |c| c.bar.all_screens ^= true);
-            l.pick(
-                tr("Hide by itself"),
-                "",
-                picks!(cfg.bar.hide, bar.hide; tr("Never") => Hide::Never, tr("When in the way") => Hide::Covered, tr("Always") => Hide::Always),
-            );
+            l.pick(tr("Hide by itself"), "", picks!(cfg.bar.hide, bar.hide; tr("Never") => Hide::Never, tr("When in the way") => Hide::Covered, tr("Always") => Hide::Always));
             match cfg.bar.hide {
                 Hide::Never => l.note(tr("Islands stay visible over maximised windows.")),
                 Hide::Covered => l.note(tr("The bar leaves while a window reaches it. The pill still comes out for notifications, codes and the volume.")),
@@ -417,7 +446,9 @@ fn rows(l: &mut List, p: Page) {
             let main = [Island::Apps, Island::Status, Island::Tray, Island::Settings];
             let extra = Island::ALL.iter().copied().filter(|i| !main.contains(i));
             for (index, i) in main.into_iter().chain(extra).enumerate() {
-                if index == main.len() { l.section(tr("Additional islands")); }
+                if index == main.len() {
+                    l.section(tr("Additional islands"));
+                }
                 let title = island_name(i);
                 let page = match i {
                     Island::Status => Page::Feeds,
@@ -436,49 +467,52 @@ fn rows(l: &mut List, p: Page) {
                         l.ui.p.icon(g::SETTINGS, rect(r.right() - 36.0, r.y, 36.0, r.h), 16.0, l.ui.c.dim);
                         l.ui.spot(r, title, ROW_RADIUS, Act::Open(What::Settings(page)));
                     }
-                    l.ui.toggle(if on { toggle } else { rect(r.x, r.y, r.w + toggle.w, r.h) }, ROW_PAD, ROW_RADIUS, on, title, Act::Set(Rc::new(move |c| {
-                        if on { c.bar.order.retain(|x| *x != i); }
-                        else {
-                            let at = c.bar.order.iter().position(|x| i == Island::Tray && *x == Island::Status).unwrap_or(c.bar.order.len());
-                            c.bar.order.insert(at, i);
-                        }
-                    })));
+                    l.ui.toggle(
+                        if on { toggle } else { rect(r.x, r.y, r.w + toggle.w, r.h) },
+                        ROW_PAD,
+                        ROW_RADIUS,
+                        on,
+                        title,
+                        Act::Set(Rc::new(move |c| {
+                            if on {
+                                c.bar.order.retain(|x| *x != i);
+                            } else {
+                                let at = c.bar.order.iter().position(|x| i == Island::Tray && *x == Island::Status).unwrap_or(c.bar.order.len());
+                                c.bar.order.insert(at, i);
+                            }
+                        })),
+                    );
                 }
             }
         }
-        Page::Item(i) => {
-            match i {
-                Island::Tray => {
-                    l.scale(tr("Tray size"), cfg.bar.tray_size, Slide::TrayScale);
-                    l.grid(cfg.bar.tray_auto, true);
-                    l.toggle(tr("Mini Recycle Bin in the tray"), tr("Right-click to open, double-click to empty"), cfg.general.mini_bin, |c| c.general.mini_bin ^= true);
-                }
-                Island::Apps => {
-                    l.section(tr("Apps"));
-                    l.toggle(tr("Magnify icons"), "", cfg.bar.magnify, |c| c.bar.magnify ^= true);
-                    l.toggle(tr("Show names while pointing"), "", cfg.bar.labels, |c| c.bar.labels ^= true);
-                    for id in &cfg.bar.hidden_apps {
-                        let k = id.clone();
-                        l.button(&st.app_name(id), tr("Hidden from the bar"), tr("Show again"), Act::Set(Rc::new(move |c| c.bar.hidden_apps.retain(|x| *x != k))));
-                    }
-                }
-                Island::Github => {
-                    l.section(tr("Accounts"));
-                    l.field("GitHub", tr("Shows public contributions of this user"), Field::Github, tr("User name"));
-                }
-                _ => l.note(tr("No settings yet")),
+        Page::Item(i) => match i {
+            Island::Wallpaper => wallpaper_preferences(l),
+            Island::Tray => {
+                l.scale(tr("Tray size"), cfg.bar.tray_size, Slide::TrayScale);
+                l.grid(cfg.bar.tray_auto, true);
+                l.toggle(tr("Mini Recycle Bin in the tray"), tr("Right-click to open, double-click to empty"), cfg.general.mini_bin, |c| c.general.mini_bin ^= true);
             }
-        }
+            Island::Apps => {
+                l.section(tr("Apps"));
+                l.toggle(tr("Magnify icons"), "", cfg.bar.magnify, |c| c.bar.magnify ^= true);
+                l.toggle(tr("Show names while pointing"), "", cfg.bar.labels, |c| c.bar.labels ^= true);
+                for id in &cfg.bar.hidden_apps {
+                    let k = id.clone();
+                    l.button(&st.app_name(id), tr("Hidden from the bar"), tr("Show again"), Act::Set(Rc::new(move |c| c.bar.hidden_apps.retain(|x| *x != k))));
+                }
+            }
+            Island::Github => {
+                l.section(tr("Accounts"));
+                l.field("GitHub", tr("Shows public contributions of this user"), Field::Github, tr("User name"));
+            }
+            _ => l.note(tr("No settings yet")),
+        },
         Page::Alignment | Page::Advanced => alignment(l, p == Page::Advanced),
         Page::Home => {
             rows(l, Page::Feeds);
         }
         Page::Search => {
-            l.pick(
-                tr("Windows icon position"),
-                "",
-                picks!(cfg.bar.start_align, bar.start_align; tr("Left") => StartAlign::Left, tr("Center") => StartAlign::Center, tr("Right") => StartAlign::Right),
-            );
+            l.pick(tr("Windows icon position"), "", picks!(cfg.bar.start_align, bar.start_align; tr("Left") => StartAlign::Left, tr("Center") => StartAlign::Center, tr("Right") => StartAlign::Right));
             l.toggle(tr("Center Start on the Windows icon"), "", cfg.bar.center_start, |c| c.bar.center_start ^= true);
             let auto = cfg.bar.start_grid == StartGrid::Auto;
             l.grid(auto, false);
@@ -488,10 +522,7 @@ fn rows(l: &mut List, p: Page) {
             } else if let Some(mut q) = l.row(label, "", 292.0) {
                 let toggle = q.cut_right(54.0);
                 let rounded = cfg.bar.rounded_tiles;
-                let choices = [
-                    (tr("Square").into(), !rounded, Act::Set(Rc::new(|c| c.bar.rounded_tiles = false))),
-                    (tr("Rounded").into(), rounded, Act::Set(Rc::new(|c| c.bar.rounded_tiles = true))),
-                ];
+                let choices = [(tr("Square").into(), !rounded, Act::Set(Rc::new(|c| c.bar.rounded_tiles = false))), (tr("Rounded").into(), rounded, Act::Set(Rc::new(|c| c.bar.rounded_tiles = true)))];
                 let from = l.ui.out.spots.len();
                 l.ui.segments(q.cut_right(238.0).center(238.0, 34.0), &choices);
                 for spot in &mut l.ui.out.spots[from..] {
@@ -626,7 +657,9 @@ fn rows(l: &mut List, p: Page) {
             l.section(tr("Icon group order"));
             for &group in &cfg.bar.status_order {
                 let row = l.a.cut_top(43.0);
-                if l.dry { continue; }
+                if l.dry {
+                    continue;
+                }
                 let (name, glyph) = match group {
                     StatusGroup::Weather => (tr("Weather"), g::GLOBE),
                     StatusGroup::Language => (tr("Keyboard language"), g::KEYBOARD),
@@ -648,7 +681,9 @@ fn rows(l: &mut List, p: Page) {
                 }
                 let mut q = r.inset(16.0, 0.0);
                 for x in [0.0, 5.0] {
-                    for y in [-5.0, 0.0, 5.0] { l.ui.p.circle(q.x + x, q.cy() + y, 1.4, c.dim); }
+                    for y in [-5.0, 0.0, 5.0] {
+                        l.ui.p.circle(q.x + x, q.cy() + y, 1.4, c.dim);
+                    }
                 }
                 q.cut_left(19.0);
                 l.ui.p.icon(glyph, q.cut_left(22.0), 14.0, c.dim);
@@ -712,6 +747,137 @@ fn rows(l: &mut List, p: Page) {
             l.note(tr("GitHub is asked for new versions, unless you switch that off. The rest only if you switch it on: weather (Open-Meteo), calendars at the addresses you add, public contributions from GitHub. Web searches open in your browser."));
             l.button(tr("Your data"), "", tr("Open folder"), Act::Url(smooth_platform::util::data_dir().to_string_lossy().into_owned()));
         }
+        Page::Plugins => {
+            use crate::frame::{label as t, Action as A, STABLE};
+            let f = &st.frame;
+            let status = if !f.enabled {
+                t("Живые обои", "Live wallpapers", "Animowane tapety").into()
+            } else if !f.ready {
+                t("Плагин устанавливается отдельно", "Optional plugin · separate download", "Opcjonalna wtyczka do pobrania").into()
+            } else if let Some(v) = f.version {
+                format!("{v} · {}", if v == STABLE { t("Проверенная", "Verified", "Sprawdzona") } else { t("Совместимость не проверена", "Untested", "Niesprawdzona") })
+            } else if f.path.is_some() {
+                t("Версия неизвестна", "Unknown version", "Nieznana wersja").into()
+            } else {
+                t("Не установлен", "Not installed", "Nie zainstalowano").into()
+            };
+            if !f.details || !f.enabled {
+                l.section(t("Плагины", "Plugins", "Wtyczki"));
+                if let Some(mut r) = l.card("Frame Rust", &status, 94.0) {
+                    if f.enabled {
+                        let arrow = r.cut_right(46.0);
+                        l.ui.icon_button(arrow.center(34.0, 34.0), '\u{E76C}', "Frame Rust", Act::Frame(A::Details));
+                    }
+                    l.ui.toggle(r, ROW_PAD, ROW_RADIUS, f.enabled, "Frame Rust", Act::Frame(A::Toggle));
+                }
+                if let Some(msg) = &f.message {
+                    l.note(msg)
+                }
+                return;
+            }
+            if !f.ready {
+                l.note(t(
+                    "Плагин живых обоев устанавливается отдельно. Сам Frame Rust можно скачать следующим шагом или указать его папку.",
+                    "Optional plugin. Next, download Frame Rust or select its folder.",
+                    "Opcjonalna wtyczka. Następnie pobierz Frame Rust lub wskaż folder.",
+                ));
+                if !f.busy {
+                    l.button(t("Установить плагин?", "Install plugin?", "Zainstalować wtyczkę?"), "Smooth · Frame Rust", t("Установить", "Install", "Zainstaluj"), Act::Frame(A::InstallBridge));
+                    l.button(
+                        t("Пропустить", "Skip", "Pomiń"),
+                        t("Отключить плагин и предложения установки", "Disable plugin and install prompts", "Wyłącz wtyczkę i propozycje instalacji"),
+                        t("Отключить", "Disable", "Wyłącz"),
+                        Act::Frame(A::Toggle),
+                    );
+                }
+                if let Some(msg) = &f.message {
+                    l.note(msg)
+                }
+                return;
+            }
+            let check = if f.busy {
+                t("Подождите…", "Please wait…", "Poczekaj…")
+            } else if f.newer.is_some() {
+                t("Обновить", "Update", "Aktualizuj")
+            } else {
+                t("Проверить обновления", "Check for updates", "Sprawdź aktualizacje")
+            };
+            let w = l.ui.p.measure(check, 13.0, 600) + 32.0;
+            let ver = status;
+            if let Some(mut r) = l.row(t("Выбор версии", "Version selection", "Wybór wersji"), &ver, w + 48.0) {
+                let arrow = r.cut_right(40.0);
+                l.ui.icon_button(arrow.center(32.0, 32.0), if f.expanded { '\u{E70E}' } else { '\u{E70D}' }, t("Версии", "Versions", "Wersje"), Act::Frame(A::Expand));
+                l.ui.button(r.cut_right(w).center(w, 32.0), None, check, Kind::Normal, Act::Frame(if f.newer.is_some() { A::Ask(STABLE, false) } else { A::Check }));
+            }
+            if let Some((v, delete)) = f.pending {
+                let question = if delete {
+                    t("Удалить копию Smooth?", "Remove Smooth copy?", "Usunąć kopię Smooth?")
+                } else if f.copies.contains(&v) {
+                    t("Подключить версию?", "Use version?", "Użyć wersji?")
+                } else {
+                    t("Скачать Frame Rust?", "Download Frame Rust?", "Pobrać i zainstalować?")
+                };
+                if !delete && v != STABLE {
+                    l.note(t("Совместимость не проверена. Некоторые функции могут не работать.", "Untested version. Some features may fail.", "Niektóre funkcje mogą nie działać."))
+                }
+                if delete && f.active(v) {
+                    l.note(t("Воспроизведение остановится.", "Playback will stop.", "Odtwarzanie zostanie zatrzymane."))
+                }
+                if let Some(mut r) = l.row(&format!("{question}  {v}"), "", 194.0) {
+                    l.ui.button(r.cut_right(96.0).center(92.0, 32.0), None, t("Да", "Yes", "Tak"), Kind::Normal, Act::Frame(A::Confirm));
+                    l.ui.button(r.cut_right(96.0).center(92.0, 32.0), None, tr("Cancel"), Kind::Normal, Act::Frame(A::Cancel));
+                }
+            }
+            if f.expanded {
+                for v in f.versions() {
+                    let local = f.copies.contains(&v);
+                    let active = f.active(v);
+                    let kind = if v == STABLE {
+                        t("Проверенная", "Verified", "Sprawdzona")
+                    } else if Some(v) == f.latest {
+                        t("Последняя официальная", "Latest official", "Najnowsza oficjalna")
+                    } else {
+                        t("Локальная", "Local", "Lokalna")
+                    };
+                    let sub = if active {
+                        t("Используется", "In use", "W użyciu")
+                    } else if local {
+                        t("Скачана", "Downloaded", "Pobrano")
+                    } else {
+                        t("Не скачана", "Not downloaded", "Nie pobrano")
+                    };
+                    if let Some(mut r) = l.row(&format!("{v} · {kind}"), sub, 212.0) {
+                        if local {
+                            l.ui.button(r.cut_right(104.0).center(98.0, 32.0), None, t("Удалить", "Delete", "Usuń"), Kind::Normal, Act::Frame(A::Ask(v, true)));
+                        }
+                        if !active {
+                            l.ui.button(
+                                r.cut_right(108.0).center(102.0, 32.0),
+                                None,
+                                if local { t("Выбрать", "Select", "Wybierz") } else { t("Скачать", "Download", "Pobierz") },
+                                Kind::Normal,
+                                Act::Frame(A::Ask(v, false)),
+                            );
+                        }
+                    }
+                }
+            }
+            if let Some(msg) = &f.message {
+                l.note(msg)
+            } else if let Some(v) = f.newer {
+                l.note(&format!("{} {v}", t("Доступна проверенная версия", "Verified version available", "Dostępna wersja")))
+            } else if let Some(time) = f.checked {
+                l.note(&format!("{} · {}", t("Новых проверенных версий нет", "No new verified versions", "Brak nowych sprawdzonych wersji"), st.clock(minutes(time))))
+            }
+            l.switch(
+                t("Предлагать обновления", "Suggest updates", "Proponuj aktualizacje"),
+                t("Только проверенные версии", "Verified versions only", "Tylko sprawdzone wersje"),
+                f.updates,
+                Act::Frame(A::Updates),
+            );
+            let path = f.path.as_ref().map(|p| p.to_string_lossy().into_owned()).unwrap_or_else(|| "frame-rust.exe".into());
+            l.button(t("Папка Frame Rust", "Frame Rust folder", "Folder Frame Rust"), &path, t("Указать папку", "Choose folder", "Wybierz folder"), Act::Frame(A::Choose));
+        }
         Page::About => {
             l.section(smooth_core::APP);
             let u = &st.update;
@@ -762,4 +928,33 @@ fn accent(l: &mut List) {
 fn short_url(u: &str) -> String {
     let host = u.split("//").nth(1).unwrap_or(u).split('/').next().unwrap_or(u);
     format!("{host}/…")
+}
+
+pub(super) fn widget_preferences(ui: &mut Ui, a: Rect) {
+    let mut list = List { ui, a, dry: false };
+    wallpaper_preferences(&mut list);
+}
+fn wallpaper_preferences(l: &mut List) {
+    use crate::frame::label as t;
+    let b = &l.ui.st.cfg.bar;
+    l.toggle(t("Автоматическая сетка", "Automatic grid", "Automatyczna siatka"), "", b.wallpaper_auto, |c| c.bar.wallpaper_auto = !c.bar.wallpaper_auto);
+    if !b.wallpaper_auto {
+        for (columns, n, label) in [(true, b.wallpaper_columns, tr("Columns")), (false, b.wallpaper_rows, tr("Rows"))] {
+            if let Some(mut q) = l.row(label, "", 180.0) {
+                q.x += 2.;
+                for x in (2..=5).rev() {
+                    l.ui.button(
+                        q.cut_right(44.0).center(40.0, 32.0),
+                        None,
+                        &x.to_string(),
+                        if n == x { Kind::Primary } else { Kind::Normal },
+                        Act::Set(Rc::new(move |c| if columns { c.bar.wallpaper_columns = x } else { c.bar.wallpaper_rows = x })),
+                    );
+                }
+            }
+        }
+    }
+    l.toggle(t("Названия обоев", "Wallpaper titles", "Nazwy tapet"), "", b.wallpaper_names, |c| c.bar.wallpaper_names = !c.bar.wallpaper_names);
+    l.toggle(t("Анимация при наведении", "Hover animation", "Animacja po najechaniu"), "", b.wallpaper_hover, |c| c.bar.wallpaper_hover = !c.bar.wallpaper_hover);
+    l.button("Frame Rust", "", t("Настройки плагина", "Plugin settings", "Ustawienia wtyczki"), Act::Open(What::Settings(Page::Plugins)));
 }

@@ -68,6 +68,9 @@ pub enum TrayItem {
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Menu {
+    WallSort,
+    WallChoice(usize),
+    WallStar(String),
     App(String),
     StartApp(String),
     /// Asks first: many uninstallers do not.
@@ -96,6 +99,7 @@ pub enum Page {
     Feeds,
     Item(Island),
     Privacy,
+    Plugins,
     About,
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -106,7 +110,7 @@ pub struct RowTarget {
 }
 
 impl Page {
-    pub const ALL: [Page; 7] = [Page::General, Page::Look, Page::Bar, Page::Alerts, Page::Keys, Page::Privacy, Page::About];
+    pub const ALL: [Page; 8] = [Page::General, Page::Look, Page::Bar, Page::Alerts, Page::Keys, Page::Privacy, Page::Plugins, Page::About];
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -119,6 +123,7 @@ pub enum Tab {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum Field {
+    WallText(usize),
     GridColumns,
     GridRows,
     TrayColumns,
@@ -142,6 +147,11 @@ pub enum Field {
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Slide {
+    WallpaperVolume,
+    WallpaperSpeed,
+    WallpaperFps,
+    WallpaperField(usize),
+    WallRgb(usize, usize),
     Mic,
     Scale,
     TrayScale,
@@ -239,6 +249,12 @@ pub enum Act {
     Tray(TrayItem),
     TrayMenu(usize),
     Wallpaper(String),
+    LiveWallpaper(std::path::PathBuf),
+    WallpaperControl(crate::library::Control),
+    WallStar(String),
+    WallFilter,
+    WallSection(usize),
+    WallPreferences,
     ScreenDay(i64),
     Url(String),
     Reveal(String),
@@ -246,6 +262,7 @@ pub enum Act {
     Town(Town),
     Set(Change),
     Autostart(bool),
+    Frame(crate::frame::Action),
     ClaudeSetup,
     /// Ask for a new version now.
     LookForUpdate,
@@ -301,6 +318,7 @@ pub enum To {
     Sender,
     /// A thread of T3 Code.
     Thread(String),
+    Plugins,
     Update,
 }
 
@@ -441,8 +459,10 @@ pub struct State {
     pub accounts: Vec<Plan>,
     pub found: crate::jobs::Found,
     pub github: Vec<(Date, u8, u32)>,
+    pub frame: crate::frame::Plugin,
     pub update: Update,
     pub wallpaper: Option<Rc<Bitmap>>,
+    pub library: crate::library::Library,
     pub wallpapers: Vec<String>,
     pub recent: Vec<(String, String)>,
     pub timer: Option<Timer>,
@@ -530,8 +550,10 @@ impl State {
             accounts: vec![],
             found: Default::default(),
             github: vec![],
+            frame: crate::frame::Plugin::load(),
             update: Update::default(),
             wallpaper: None,
+            library: Default::default(),
             wallpapers: vec![],
             recent: vec![],
             timer: None,
@@ -611,8 +633,11 @@ impl State {
         self.cfg.bar.pins.as_deref().unwrap_or(&self.taskbar_pins)
     }
     fn task_exe(&self, id: &str) -> Option<&str> {
-        self.wins.iter().find(|w| !w.exe.is_empty() && self.owner.get(&w.hwnd).is_some_and(|app| app == id))
-            .map(|w| w.exe.as_str()).or_else(|| self.app(id).map(|a| a.target.as_str()).filter(|p| !p.is_empty()))
+        self.wins
+            .iter()
+            .find(|w| !w.exe.is_empty() && self.owner.get(&w.hwnd).is_some_and(|app| app == id))
+            .map(|w| w.exe.as_str())
+            .or_else(|| self.app(id).map(|a| a.target.as_str()).filter(|p| !p.is_empty()))
     }
 
     pub fn task_icon(&self, id: &str) -> Option<Rc<Bitmap>> {

@@ -31,6 +31,26 @@ fn items(st: &State, m: &Menu) -> Vec<Option<Item>> {
     let i = |glyph, label: &str, act| Some(Item { glyph, label: label.into(), act, bad: false });
     let bad = |glyph, label: &str, act| Some(Item { glyph, label: label.into(), act, bad: true });
     match m {
+        Menu::WallChoice(index) => st
+            .library
+            .player
+            .as_ref()
+            .and_then(|p| p.fields.get(*index))
+            .map(|f| {
+                f.choices
+                    .iter()
+                    .enumerate()
+                    .map(|(n, (name, value))| i(if value == &f.value { '\u{E73E}' } else { '\u{ECCA}' }, name, Act::WallpaperControl(crate::library::Control::Choose(*index, n))))
+                    .collect()
+            })
+            .unwrap_or_default(),
+        Menu::WallSort => (0..4)
+            .map(|n| i(if st.cfg.bar.wallpaper_sort == n { '\u{E73E}' } else { '\u{ECCA}' }, super::wallpaper::sort_name(n), Act::Set(std::rc::Rc::new(move |c| c.bar.wallpaper_sort = n))))
+            .collect(),
+        Menu::WallStar(key) => {
+            let yes = st.cfg.bar.wallpaper_favorites.contains(key);
+            vec![i(if yes { '\u{E735}' } else { '\u{E734}' }, super::wallpaper::star_name(yes), Act::WallStar(key.clone()))]
+        }
         Menu::App(id) => {
             let t = st.tasks.iter().find(|t| t.id == *id);
             let open = t.is_some_and(|t| !t.windows.is_empty());
@@ -166,5 +186,20 @@ pub fn draw(ui: &mut Ui, m: &Menu) {
         ui.p.icon(i.glyph, q.cut_left(16.0), 14.0, if i.bad { c.bad } else { c.dim });
         q.cut_left(12.0);
         ui.text(&i.label, q, 13.0, 400, col);
+    }
+}
+
+#[test]
+fn wallpaper_sort_options_are_all_interactive() {
+    let look = smooth_platform::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, language: smooth_core::config::Lang::En };
+    let mut st = State::new(Default::default(), look);
+    let list = items(&st, &Menu::WallSort);
+    assert_eq!(list.len(), 4);
+    for (n, item) in list.into_iter().enumerate() {
+        let item = item.unwrap();
+        assert_ne!(item.glyph, QUESTION);
+        let Act::Set(change) = item.act else { panic!() };
+        change(&mut st.cfg);
+        assert_eq!(st.cfg.bar.wallpaper_sort, n);
     }
 }

@@ -46,6 +46,7 @@ pub enum Place {
 
 /// The scrolled part. It is painted in strips, and only the ones near the view exist.
 struct Body {
+    title: Option<(usize, Rect, String, Layer, Marquee)>,
     clip: ContainerVisual,
     scroller: ContainerVisual,
     strips: BTreeMap<i32, Layer>,
@@ -78,7 +79,7 @@ impl Body {
         thumb.SetOpacity(0.0)?;
         clip.Children()?.InsertAtTop(&thumb)?;
         host.Children()?.InsertAtTop(&clip)?;
-        Ok(Body { clip, scroller, strips: BTreeMap::new(), hover, ring: None, focus: None, caret: None, thumb, area, total, scroll: 0.0, out: Out::default() })
+        Ok(Body { title: None, clip, scroller, strips: BTreeMap::new(), hover, ring: None, focus: None, caret: None, thumb, area, total, scroll: 0.0, out: Out::default() })
     }
     fn paint(&mut self, cx: &Cx, w: &What, again: bool) -> Result<()> {
         let k = cx.scale;
@@ -603,7 +604,9 @@ impl Page {
     /// What is at a point of the page. Later spots lie on top of earlier ones.
     pub fn row_target(&self, x: f32, y: f32) -> Option<crate::state::RowTarget> {
         let b = self.body.as_ref()?;
-        if !b.area.contains(x, y) { return None; }
+        if !b.area.contains(x, y) {
+            return None;
+        }
         let y = y - b.area.y + b.scroll;
         let (r, target) = b.out.rows.iter().find(|(r, _)| r.contains(x - b.area.x, y))?;
         Some(crate::state::RowTarget { after: target.row.is_some() && y >= r.cy(), ..*target })
@@ -659,6 +662,30 @@ impl Page {
 
     pub fn hover(&mut self, cx: &Cx, p: Option<Place>) -> Result<()> {
         let k = cx.scale;
+        if let Some(b) = self.body.as_mut() {
+            let next = match p {
+                Some(Place::Body(i)) => b.out.hover_titles.iter().find(|v| v.0 == i),
+                _ => None,
+            };
+            if b.title.as_ref().map(|v| (v.0, v.1, &v.2)) != next.map(|v| (v.0, v.1, &v.2)) {
+                let kids = b.scroller.Children()?;
+                if let Some((_, _, _, bg, m)) = b.title.take() {
+                    kids.Remove(&m.visual)?;
+                    kids.Remove(&bg.visual)?;
+                }
+                if let Some((i, r, text)) = next {
+                    let bg = cx.gfx.layer()?;
+                    bg.paint(r.w, r.h, k, |p| p.fill(p.area(), 7., smooth_core::color::rgb(0x171719)))?;
+                    let at = px(*r, k);
+                    bg.visual.SetOffset(Vector3 { X: at.x, Y: at.y, Z: 0. })?;
+                    let style = Ui::style(11., 500, smooth_core::color::rgb(0xffffff), smooth_compose::Align::Left);
+                    let m = Marquee::new(cx.gfx, px(r.inset(5., 0.), k), k, text, style)?;
+                    kids.InsertAtTop(&bg.visual)?;
+                    kids.InsertAtTop(&m.visual)?;
+                    b.title = Some((*i, *r, text.clone(), bg, m));
+                }
+            }
+        }
         let glow = p.and_then(|p| self.spot(p).and_then(|s| Some((p, s.r, s.glow?))));
         let (time, spring) = (cx.motion.content_in().mul_f32(0.6), cx.motion.feedback());
         // Within a list the highlight slides, across the page it does not.
@@ -827,18 +854,16 @@ impl Surface {
                 next.ring = Some(f);
             }
             next.paint(cx, &self.glass, what, r, false)?;
-            let (out, into) = if morph {
-                (cx.motion.content_out().mul_f32(1.4), cx.motion.content_in().mul_f32(1.25))
-            } else {
-                (cx.motion.content_out(), cx.motion.content_in())
-            };
+            let (out, into) = if morph { (cx.motion.content_out().mul_f32(1.4), cx.motion.content_in().mul_f32(1.25)) } else { (cx.motion.content_out(), cx.motion.content_in()) };
             if !into.is_zero() {
                 let (ax, ay) = self.glass.anchor();
                 for v in [&next.root, &next.above] {
                     fade(v, Some(0.0), 1.0, into, out.mul_f32(0.5))?;
                     // It opens up together with the glass.
                     v.SetCenterPoint(Vector3 { X: next.size.w * ax, Y: next.size.h * ay, Z: 0.0 })?;
-                    if !morph { zoom(v, Some(0.95), 1.0, into * 3)?; }
+                    if !morph {
+                        zoom(v, Some(0.95), 1.0, into * 3)?;
+                    }
                 }
             }
             let was = std::mem::replace(&mut self.page, next);

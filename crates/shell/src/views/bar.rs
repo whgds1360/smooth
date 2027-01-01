@@ -57,7 +57,11 @@ impl<'a, 'p> Flow<'_, 'a, 'p> {
 
 // Short-lived messages occupy the clock slot, never a separate island.
 fn content(st: &State, i: Island) -> Island {
-    if i == Island::Status && matches!(st.pill(), Pill::Toast | Pill::Shot | Pill::Volume | Pill::Code) { Island::Pill } else { i }
+    if i == Island::Status && matches!(st.pill(), Pill::Toast | Pill::Shot | Pill::Volume | Pill::Code) {
+        Island::Pill
+    } else {
+        i
+    }
 }
 
 pub fn size(st: &State, sh: &Shared, ctx: Ctx, i: Island) -> (f32, f32) {
@@ -123,6 +127,7 @@ fn whole(st: &State, i: Island) -> Option<(String, Act)> {
                         To::Sender => Act::NoteOpen(t.note.id),
                         To::Thread(id) => Act::Agent(id.clone()),
                         To::Update => Act::Open(What::Update),
+                        To::Plugins => Act::Open(What::Settings(Page::Plugins)),
                     },
                 )
             }
@@ -304,18 +309,32 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
                     }
                     StatusGroup::Microphone => {
                         let mic = st.cfg.bar.show_mic && !st.sound.input.id.is_empty();
-                        let mic_color = if st.sound.input.muted { c.dim } else if st.in_use.microphone.is_empty() { c.text } else { c.warn };
+                        let mic_color = if st.sound.input.muted {
+                            c.dim
+                        } else if st.in_use.microphone.is_empty() {
+                            c.text
+                        } else {
+                            c.warn
+                        };
                         if mic && st.cfg.bar.separate_mic {
                             let tip = super::quick::mic_tip(st);
                             chunk(f, tr("Microphone"), tip.clone(), Act::MicMute, &mut |f| {
                                 f.icon(super::quick::mic_icon(st), 14.0, mic_color);
                             });
-                            if let Some(s) = f.ui.as_mut().and_then(|ui| ui.out.spots.last_mut()) { s.tip = Some(tip); }
+                            if let Some(s) = f.ui.as_mut().and_then(|ui| ui.out.spots.last_mut()) {
+                                s.tip = Some(tip);
+                            }
                         }
                     }
                     StatusGroup::System => {
                         let mic = st.cfg.bar.show_mic && !st.sound.input.id.is_empty();
-                        let mic_color = if st.sound.input.muted { c.dim } else if st.in_use.microphone.is_empty() { c.text } else { c.warn };
+                        let mic_color = if st.sound.input.muted {
+                            c.dim
+                        } else if st.in_use.microphone.is_empty() {
+                            c.text
+                        } else {
+                            c.warn
+                        };
                         let now = format!("{}, {}", if st.net.name.is_empty() { tr("Not connected") } else { &st.net.name }, percent(st.sound.volume));
                         chunk(f, tr("Quick settings"), now, Act::Toggle(What::Quick(Quick::Main)), &mut |f| {
                             if mic && !st.cfg.bar.separate_mic {
@@ -368,8 +387,7 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
                             }
                             // Keep the spare width equally distributed on either side of short times.
                             let time = st.clock(minutes(st.now));
-                            let width = [time.as_str(), &st.clock(10 * 60), &st.clock(20 * 60)]
-                                .iter().map(|text| f.sh.measure(text, 13.5, 600, None).0).fold(0.0, f32::max).ceil() + 1.0;
+                            let width = [time.as_str(), &st.clock(10 * 60), &st.clock(20 * 60)].iter().map(|text| f.sh.measure(text, 13.5, 600, None).0).fold(0.0, f32::max).ceil() + 1.0;
                             f.add(width, |ui, r| ui.center(&time, r, 13.5, 600, c.text));
                         });
                     }

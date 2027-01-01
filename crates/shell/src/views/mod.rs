@@ -8,6 +8,7 @@ pub mod settings;
 pub mod start;
 pub mod switcher;
 pub mod update;
+mod wallpaper;
 pub mod welcome;
 pub mod widgets;
 
@@ -84,7 +85,7 @@ pub fn topics(w: &What) -> u32 {
         What::Island(I::Ai) | What::Widget(I::Ai) => LIMITS | CLOCK,
         What::Island(I::Github) | What::Widget(I::Github) => GITHUB,
         What::Island(I::ScreenTime) | What::Widget(I::ScreenTime) => SCREEN | ICONS | VIEW,
-        What::Island(I::Wallpaper) | What::Widget(I::Wallpaper) => WALL | ICONS,
+        What::Island(I::Wallpaper) | What::Widget(I::Wallpaper) => WALL | ICONS | VIEW,
         What::Widget(_) => VIEW,
         What::Home => SOUND | MEDIA | TIMER | NOTES | ICONS | AGENDA | CLOCK | LISTS | EDIT | VIEW | UPDATE,
         What::Start => SEARCH | ICONS | APPS | EDIT | VIEW,
@@ -145,6 +146,7 @@ pub fn key(st: &State, w: &What) -> Key {
         ),
         What::Island(i) => (format!("{i:?}"), String::new()),
         What::Home => ("home".into(), format!("{:?}", st.tab)),
+        What::Widget(I::Wallpaper) => ("wallpaper".into(), format!("{:?}", (st.library.settings, st.library.preferences, st.library.favorites_only, st.cfg.bar.wallpaper_sort))),
         What::Clips => ("clips".into(), format!("{:?}", st.sort)),
         // The results are chrome, not a list, and the panel changes size: a page change.
         What::Start => (format!("start{}", st.draft(Field::Search).is_empty()), String::new()),

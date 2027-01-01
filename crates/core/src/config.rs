@@ -42,11 +42,12 @@ impl StartAlign {
     }
 
     pub fn menu_x(self, x: f32, width: f32, menu: f32) -> f32 {
-        x + (width - menu) * match self {
-            Self::Left => 0.0,
-            Self::Center => 0.5,
-            Self::Right => 1.0,
-        }
+        x + (width - menu)
+            * match self {
+                Self::Left => 0.0,
+                Self::Center => 0.5,
+                Self::Right => 1.0,
+            }
     }
 }
 
@@ -246,6 +247,14 @@ pub struct Bar {
     pub rounded_tiles: bool,
     pub order: Vec<Island>,
     pub tray_size: Size,
+    pub wallpaper_auto: bool,
+    pub wallpaper_columns: usize,
+    pub wallpaper_rows: usize,
+    pub wallpaper_names: bool,
+    pub wallpaper_hover: bool,
+    pub wallpaper_sort: usize,
+    pub wallpaper_favorites: Vec<String>,
+    pub wallpaper_recent: Vec<String>,
     pub tray_auto: bool,
     pub tray_columns: usize,
     pub tray_rows: usize,
@@ -452,6 +461,14 @@ impl Default for Bar {
             pinned_tiles: false,
             rounded_tiles: true,
             tray_size: Size::Normal,
+            wallpaper_auto: true,
+            wallpaper_columns: 3,
+            wallpaper_rows: 3,
+            wallpaper_names: false,
+            wallpaper_hover: true,
+            wallpaper_sort: 0,
+            wallpaper_favorites: vec![],
+            wallpaper_recent: vec![],
             tray_auto: true,
             tray_columns: 4,
             tray_rows: 2,
@@ -557,6 +574,9 @@ impl Config {
         c
     }
     pub fn repair(&mut self) {
+        self.bar.wallpaper_columns = self.bar.wallpaper_columns.clamp(2, 5);
+        self.bar.wallpaper_rows = self.bar.wallpaper_rows.clamp(2, 5);
+        self.bar.wallpaper_sort = self.bar.wallpaper_sort.min(3);
         if let Some(cols) = self.bar.start_grid.fixed(self.bar.grid_columns) {
             self.bar.grid_columns = cols;
             self.bar.start_grid = StartGrid::Manual;
@@ -577,7 +597,9 @@ impl Config {
             }
         }
         for &group in self.bar.status_order.iter().chain(StatusGroup::ALL) {
-            if !groups.contains(&group) { groups.push(group); }
+            if !groups.contains(&group) {
+                groups.push(group);
+            }
         }
         self.bar.status_order = groups;
         let mut seen = std::collections::HashSet::new();
@@ -665,7 +687,6 @@ mod tests {
         assert_eq!(b.align(Pill), BarAlign::Right);
         assert_eq!(b.edge_of(Apps), Edge::Top);
         assert_eq!(b.edge_of(Status), Edge::Bottom);
-
     }
 
     #[test]
@@ -760,4 +781,22 @@ mod tests {
         let c = Config::parse("[look]\ntint = 9.0\naccent = \"red\"\n[alerts]\nseconds = 0\n");
         assert_eq!((c.look.tint, c.look.accent.as_str(), c.alerts.seconds), (0.95, "", 2));
     }
+}
+
+#[test]
+fn wallpaper_shared_preferences_roundtrip() {
+    let mut cfg = Config::default();
+    cfg.bar.wallpaper_auto = false;
+    cfg.bar.wallpaper_rows = 4;
+    cfg.bar.wallpaper_columns = 5;
+    cfg.bar.wallpaper_names = true;
+    cfg.bar.wallpaper_hover = false;
+    cfg.bar.wallpaper_sort = 3;
+    cfg.bar.wallpaper_favorites.push("demo".into());
+    let mut loaded: Config = serde_json::from_value(serde_json::to_value(&cfg).unwrap()).unwrap();
+    assert_eq!(cfg.bar, loaded.bar);
+    loaded.bar.wallpaper_rows = 0;
+    loaded.bar.wallpaper_columns = 999;
+    loaded.repair();
+    assert_eq!((loaded.bar.wallpaper_columns, loaded.bar.wallpaper_rows), (5, 2));
 }

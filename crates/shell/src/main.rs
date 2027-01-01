@@ -3,12 +3,14 @@ mod acts;
 mod app;
 mod clips;
 mod drop;
+mod frame;
 mod guard;
 mod icons;
 mod input;
 mod install;
 mod jobs;
 mod layout;
+mod library;
 mod overlay;
 mod pick;
 mod render;
@@ -94,7 +96,9 @@ fn run(trial: bool, startup: bool) {
         if startup {
             // The guard briefly holds this slot during recovery. Never send
             // Show to a running instance just because Windows signed in.
-            if since.elapsed() >= Duration::from_secs(3) { return; }
+            if since.elapsed() >= Duration::from_secs(3) {
+                return;
+            }
             std::thread::sleep(Duration::from_millis(100));
             continue;
         }

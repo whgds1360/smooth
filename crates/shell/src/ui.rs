@@ -159,6 +159,7 @@ impl PartialEq for Drawn {
 /// Everything a view declares besides what it paints.
 #[derive(Default, Clone)]
 pub struct Out {
+    pub hover_titles: Vec<(usize, Rect, String)>,
     pub spots: Vec<Spot>,
     pub rows: Vec<(Rect, RowTarget)>,
     /// Where the scrolled part goes and how tall it is.
@@ -291,7 +292,7 @@ impl<'a, 'p> Ui<'a, 'p> {
         if let Some(gl) = glyph {
             self.p.icon(gl, rect(r.x, r.y, r.h, r.h), (r.h * 0.44).min(17.0), self.c.on_accent);
         }
-        if self.st.cfg.general.slider_percent {
+        if self.st.cfg.general.slider_percent && !matches!(slide, Slide::WallpaperField(_)) {
             let value = match slide {
                 Slide::Scale | Slide::TrayScale => smooth_core::config::Size::from_position(v).percent(),
                 Slide::Tint => (30.0 + 65.0 * v).round() as u8,

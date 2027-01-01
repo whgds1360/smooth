@@ -376,6 +376,49 @@ impl App {
             }
             Act::TrayMenu(i) => self.tray_icon(i, at, tray::Click::Right),
 
+            Act::WallStar(key) => {
+                self.set(move |c| {
+                    let v = &mut c.bar.wallpaper_favorites;
+                    if v.contains(&key) {
+                        v.retain(|p| p != &key)
+                    } else {
+                        v.push(key)
+                    }
+                });
+                self.dirty |= topic::WALL;
+            }
+            Act::WallFilter => {
+                self.st.library.favorites_only ^= true;
+                self.dirty |= topic::WALL;
+            }
+            Act::WallSection(id) => {
+                let open = &mut self.st.library.expanded;
+                if !open.remove(&id) {
+                    open.insert(id);
+                }
+                self.dirty |= topic::VIEW | topic::WALL;
+            }
+            Act::WallPreferences => {
+                self.st.library.preferences ^= true;
+                self.dirty |= topic::WALL;
+            }
+            Act::WallpaperControl(action) => {
+                if let Some(root) = &self.st.frame.path {
+                    if let Err(e) = self.st.library.control(action, root, &self.link) {
+                        self.say("Frame Rust", &e);
+                    }
+                }
+                self.dirty |= topic::VIEW | topic::WALL;
+            }
+            Act::LiveWallpaper(p) => {
+                if self.st.frame.enabled {
+                    if let Some(root) = &self.st.frame.path {
+                        if let Err(e) = self.st.library.play(&p, root, &self.link) {
+                            self.say("Frame Rust", &e);
+                        }
+                    }
+                }
+            }
             Act::Wallpaper(p) => util::thread("set wallpaper", move || {
                 wallpaper::set(&p);
             }),
@@ -392,8 +435,11 @@ impl App {
                         // Our own panel should not be in the picture.
                         std::thread::sleep(Duration::from_millis(350));
                     }
-                    if u == "powercfg.cpl" { util::run("control.exe", "powercfg.cpl", false); }
-                    else { util::open(&u); }
+                    if u == "powercfg.cpl" {
+                        util::run("control.exe", "powercfg.cpl", false);
+                    } else {
+                        util::open(&u);
+                    }
                 });
             }
             Act::Reveal(p) => {
@@ -420,6 +466,18 @@ impl App {
                 self.st.autostart = crate::install::autostart();
                 self.dirty |= topic::VIEW;
             }
+            Act::Frame(action) => {
+                let f = &self.st.frame;
+                if action == crate::frame::Action::Confirm && f.pending.is_some_and(|(v, del)| del && f.active(v)) {
+                    self.st.library.reset();
+                }
+                self.st.frame.start(action, &self.link);
+                self.dirty |= topic::VIEW;
+                if !self.st.frame.enabled {
+                    self.st.library.reset();
+                }
+                self.dirty |= topic::UPDATE;
+            }
             Act::ClaudeSetup => {
                 match crate::install::claude_setup() {
                     Ok(()) => self.say("Claude Code", tr("Connected. The limits appear after its next answer.")),
@@ -431,9 +489,13 @@ impl App {
             Act::LookForUpdate => self.look_for_update(),
             Act::Build(os) => {
                 let u = &mut self.st.update;
-                if u.busy() { return; }
+                if u.busy() {
+                    return;
+                }
                 if os != u.win11 {
-                    if u.alternate.is_none() { return; }
+                    if u.alternate.is_none() {
+                        return;
+                    }
                     std::mem::swap(&mut u.release, &mut u.alternate);
                     u.win11 = os;
                 }
@@ -441,7 +503,9 @@ impl App {
                 self.dirty |= topic::UPDATE;
             }
             Act::Update => {
-                if self.st.update.selected_build != Some(self.st.update.win11) { return; }
+                if self.st.update.selected_build != Some(self.st.update.win11) {
+                    return;
+                }
                 if let (Some(r), false) = (self.st.update.newer().cloned(), self.st.update.busy()) {
                     self.st.update.stage = Stage::Fetching(0.0);
                     self.dirty |= topic::UPDATE;
@@ -644,7 +708,7 @@ impl App {
                     self.say(tr("There is no such file"), &from);
                 }
             }
-            Field::GridColumns | Field::GridRows | Field::TrayColumns | Field::TrayRows | Field::Name | Field::Font | Field::Github => self.set_field(None),
+            Field::GridColumns | Field::GridRows | Field::TrayColumns | Field::TrayRows | Field::Name | Field::Font | Field::Github | Field::WallText(_) => self.set_field(None),
         }
     }
     /// Fields that hold a setting take effect when they are left.
@@ -652,6 +716,16 @@ impl App {
         let Some(f) = self.st.field else { return };
         let t = self.st.draft(f).trim().to_string();
         match f {
+            Field::WallText(i) => {
+                let text = self.st.draft(f).to_string();
+                if let Some(v) = self.st.library.player.as_mut().and_then(|p| p.fields.get_mut(i)).filter(|v| v.is_input() && v.value != text) {
+                    v.value = text.into();
+                    self.st.library.editing = true;
+                    if let Err(e) = self.st.library.flush() {
+                        self.say("Frame Rust", &e);
+                    }
+                }
+            }
             Field::GridColumns | Field::GridRows | Field::TrayColumns | Field::TrayRows => {
                 let columns = matches!(f, Field::GridColumns | Field::TrayColumns);
                 let tray = matches!(f, Field::TrayColumns | Field::TrayRows);
