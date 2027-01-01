@@ -25,19 +25,6 @@ jobs:
           awk -v v="$v" '/^## /{on = ($2 == v)} on && !/^## /' CHANGELOG.md > notes.md
           grep -q '[^[:space:]]' notes.md
       - run: rustup update stable --no-self-update && rustup default stable
-      - uses: actions/checkout@v4
-        with:
-          repository: aliumutidiz/frame-rust
-          ref: ddb95334365cadfbd97b0661a19d1704de4434f7
-          path: frame-source
-          persist-credentials: false
-      - name: Build optional Frame Rust plugin and package corresponding source
-        run: |
-          git -C frame-source apply --index ../frame-rust.patch
-          git -C frame-source archive --format=zip -o ../frame-plugin-source.zip "$(git -C frame-source write-tree)"
-          (cd frame-source && cargo build --locked -p frame-ui --target-dir ../frame-target)
-          cp frame-target/debug/frame-ui.exe smooth-frame-plugin.exe
-          echo "SMOOTH_BRIDGE_SHA256=$(sha256sum smooth-frame-plugin.exe | cut -d' ' -f1)" >> "$GITHUB_ENV"
       - run: cargo test --workspace --locked
       - run: cargo build --release --locked -p smooth-shell
       - name: It says what it should
@@ -45,4 +32,4 @@ jobs:
       # Running copies look for a file of this name, and compare it with the sum GitHub keeps.
       - run: |
           cp target/release/smooth.exe target/release/smooth-windows-10.exe
-          gh release create "$TAG" target/release/smooth-windows-10.exe smooth-frame-plugin.exe frame-plugin-source.zip --verify-tag --title "Smooth ${TAG#v}" --notes-file notes.md
+          gh release create "$TAG" target/release/smooth-windows-10.exe --verify-tag --title "Smooth ${TAG#v}" --notes-file notes.md

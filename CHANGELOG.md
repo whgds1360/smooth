@@ -3,6 +3,17 @@
 What is under a version here becomes the text of its release, and what the program shows before it updates. So it is written for
 those who use Smooth: what they will notice, in plain words.
 
+## 0.4.11
+
+Скачайте только **smooth-windows-10.exe**. [Плагин живых обоев](https://github.com/CactusInHawaii/smooth-plugins) теперь распространяется отдельно. Чтобы установить его из 0.4.10, сначала обновите Smooth.
+
+- В настройках плагина видны источники загрузки. Можно указать репозиторий или релиз GitHub с той же проверенной копией плагина. Движок Frame Rust скачивается отдельно с GitHub разработчика.
+- В новой конфигурации включены виджет обоев и запуск вместе с Windows. Сохранённые настройки остаются без изменений.
+- Ползунки прокрутки можно тянуть мышью. В «О программе» доступны установка для текущего пользователя и открытие папки Smooth. Установленную копию можно удалить через параметры Windows.
+- В настройках Frame Rust можно открыть его папку в Проводнике.
+
+Download only **smooth-windows-10.exe**. The optional [wallpaper plugin](https://github.com/CactusInHawaii/smooth-plugins) has moved. Update Smooth before installing it. A custom GitHub repository or release must supply the same verified plugin binary.
+
 ## 0.4.10
 
 Для установки Smooth скачайте только **smooth-windows-10.exe**. Живые обои — необязательный плагин. Smooth предложит доустановить его при запуске или через «Настройки → Плагины». После этого можно отдельно скачать Frame Rust 3.9.0 или указать его папку. Файл smooth-frame-plugin.exe загружает сам Smooth, запускать его вручную не нужно.
