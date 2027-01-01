@@ -10,6 +10,12 @@ written in Rust, drawn by the compositor that Windows itself uses. No browser en
 > **State: 0.4, early.** It runs, and it is careful with your taskbar, but it has been used on very few computers so
 > far. `smooth --try` starts it next to the normal taskbar and changes nothing.
 
+## Optional plugins
+
+Browse the [Smooth plugin catalog](https://github.com/CactusInHawaii/smooth-plugins) for compatible versions, download sources and installation instructions.
+
+For live wallpapers, open **Settings → Plugins → Frame Rust** in [Smooth](https://github.com/whgds1360/smooth/releases/latest). Smooth asks before downloading the plugin and again before downloading the engine. You can also select an existing Frame Rust folder.
+
 ## What it does
 
 **The bar** has one island per thing: apps, date and weather, memory, processor, disks, network, AI plan limits, GitHub
