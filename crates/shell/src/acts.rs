@@ -442,6 +442,16 @@ impl App {
                     }
                 });
             }
+            Act::WindowsInstall => {
+                if let Err(e) = crate::install::start_install() {
+                    self.say("Smooth", &e.to_string());
+                }
+            }
+            Act::WindowsApps => {
+                self.expect();
+                self.close(false);
+                util::run("ms-settings:appsfeatures", "", false);
+            }
             Act::Reveal(p) => {
                 self.expect();
                 self.close(false);
@@ -470,6 +480,9 @@ impl App {
                 let f = &self.st.frame;
                 if action == crate::frame::Action::Confirm && f.pending.is_some_and(|(v, del)| del && f.active(v)) {
                     self.st.library.reset();
+                }
+                if action == crate::frame::Action::InstallBridge {
+                    self.set_field(None);
                 }
                 self.st.frame.start(action, &self.link);
                 self.dirty |= topic::VIEW;
@@ -708,7 +721,7 @@ impl App {
                     self.say(tr("There is no such file"), &from);
                 }
             }
-            Field::GridColumns | Field::GridRows | Field::TrayColumns | Field::TrayRows | Field::Name | Field::Font | Field::Github | Field::WallText(_) => self.set_field(None),
+            Field::GridColumns | Field::GridRows | Field::TrayColumns | Field::TrayRows | Field::Name | Field::Font | Field::Github | Field::PluginSource | Field::WallText(_) => self.set_field(None),
         }
     }
     /// Fields that hold a setting take effect when they are left.
@@ -716,6 +729,12 @@ impl App {
         let Some(f) = self.st.field else { return };
         let t = self.st.draft(f).trim().to_string();
         match f {
+            Field::PluginSource => {
+                if crate::library::plugin_source(&t).is_some() && self.st.frame.source != t {
+                    self.st.frame.source = t;
+                    self.st.frame.save();
+                }
+            }
             Field::WallText(i) => {
                 let text = self.st.draft(f).to_string();
                 if let Some(v) = self.st.library.player.as_mut().and_then(|p| p.fields.get_mut(i)).filter(|v| v.is_input() && v.value != text) {

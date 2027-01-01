@@ -38,6 +38,7 @@ pub enum Event {
 }
 #[derive(Clone, Debug)]
 pub struct Plugin {
+    pub source: String,
     pub ready: bool,
     pub enabled: bool,
     pub updates: bool,
@@ -166,6 +167,7 @@ impl Plugin {
         let previous = v["verified"].as_str().and_then(Version::parse).or_else(|| copies.contains(&Version(3, 9, 0, 0)).then_some(Version(3, 9, 0, 0)));
         Self {
             ready: crate::library::bridge_present(),
+            source: v["source"].as_str().unwrap_or_default().into(),
             enabled: v["enabled"].as_bool().unwrap_or(true),
             updates: v["updates"].as_bool().unwrap_or(true),
             busy: false,
@@ -182,8 +184,8 @@ impl Plugin {
             previous,
         }
     }
-    fn save(&mut self) {
-        let data = serde_json::json!({"path":self.path,"enabled":self.enabled,"updates":self.updates,"verified":self.previous.map(|x|x.to_string()),"copies":self.copies.iter().map(ToString::to_string).collect::<Vec<_>>()});
+    pub fn save(&mut self) {
+        let data = serde_json::json!({"source":self.source,"path":self.path,"enabled":self.enabled,"updates":self.updates,"verified":self.previous.map(|x|x.to_string()),"copies":self.copies.iter().map(ToString::to_string).collect::<Vec<_>>()});
         if let Err(e) = store::save(&crate::app::file("frame-rust.json"), &data) {
             self.message = Some(e.to_string());
         }
@@ -262,10 +264,11 @@ impl Plugin {
             }
             .into(),
         );
+        let source = self.source.clone();
         let link = link.clone();
         util::thread("frame-plugin", move || {
             let event = match a {
-                InstallBridge => Event::Bridge(crate::library::install_bridge()),
+                InstallBridge => Event::Bridge(crate::library::install_bridge(&source)),
                 Choose => Event::Done(a, choose()),
                 Ask(v, false) => Event::Done(a, install(&link, v).map(Some)),
                 Catalog => Event::Checked(a, latest().map(|r| r.version)),

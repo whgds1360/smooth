@@ -2011,7 +2011,7 @@ impl App {
                 self.st.frame.expanded = false;
                 self.st.frame.pending = (setup && self.st.frame.ready).then_some((crate::frame::STABLE, false));
                 let c = &self.st.cfg;
-                for (f, t) in [(Field::Name, &c.general.name), (Field::Font, &c.look.font), (Field::Github, &c.feeds.github)] {
+                for (f, t) in [(Field::Name, &c.general.name), (Field::Font, &c.look.font), (Field::Github, &c.feeds.github), (Field::PluginSource, &self.st.frame.source)] {
                     self.st.drafts.insert(f, TextBox::new(t));
                 }
                 self.st.drafts.insert(Field::GridColumns, TextBox::new(&c.bar.grid_columns.to_string()));
@@ -2276,6 +2276,18 @@ impl App {
                 let left = Duration::from_millis(ms as u64);
                 self.st.timer = Some(Timer { total: t.total, ends: Instant::now() + left, paused: t.paused.then_some(left), focus: t.focus });
             }
+        }
+        if !self.run.trial
+            && !self.run.hands_off
+            && !self.st.cfg.general.welcomed
+            && std::env::var_os("SMOOTH_HOME").is_none()
+            && file("config.toml").try_exists().is_ok_and(|exists| !exists)
+            && crate::update::memory_file().try_exists().is_ok_and(|exists| !exists)
+        {
+            if let Err(e) = crate::install::default_startup() {
+                self.say(tr("Start with Windows"), &e.to_string());
+            }
+            self.st.autostart = crate::install::autostart();
         }
         let was = self.memory.clone();
         let own = Version::own();

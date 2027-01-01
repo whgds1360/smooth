@@ -171,10 +171,17 @@ impl Body {
     fn limit(&self) -> f32 {
         (self.total - self.area.h).max(0.0)
     }
+    fn thumb_height(&self) -> f32 {
+        (self.area.h * self.area.h / self.total.max(1.)).max(24.).min(self.area.h)
+    }
+    fn thumb_top(&self) -> f32 {
+        (self.area.h - self.thumb_height()) * self.scroll / self.limit().max(f32::EPSILON)
+    }
     /// Put the mark on the right edge where the scrolling has got to.
     fn mark(&self, k: f32, spring: Option<Spring>) -> Result<()> {
-        let h = (self.area.h * self.area.h / self.total.max(1.0)).max(24.0);
-        let y = (self.area.h - h) * self.scroll / self.limit().max(1.0);
+        let h = self.thumb_height();
+        self.thumb.SetOpacity(if self.limit() > 0. { 0.72 } else { 0. })?;
+        let y = self.thumb_top();
         self.thumb.SetSize(Vector2 { X: (3.0 * k).round(), Y: h * k })?;
         glide(&self.thumb, ((self.area.w - 4.0) * k).round(), y * k, spring)
     }
@@ -186,14 +193,7 @@ impl Body {
         self.scroll = to;
         self.paint(cx, w, false)?;
         glide(&self.scroller, 0.0, -(to * cx.scale).round(), spring)?;
-        // Show for a moment where we are.
-        self.mark(cx.scale, spring)?;
-        let a = cx.gfx.compositor.CreateScalarKeyFrameAnimation()?;
-        for (t, v) in [(0.1, 1.0), (0.6, 1.0), (1.0, 0.0)] {
-            a.InsertKeyFrame(t, v)?;
-        }
-        a.SetDuration(smooth_compose::glass::span(Duration::from_millis(900)))?;
-        self.thumb.StartAnimation(h!("Opacity"), &a)
+        self.mark(cx.scale, spring)
     }
 }
 
@@ -764,6 +764,20 @@ impl Page {
             Some((r, b)) => b.show(cx, w, r),
             None => Ok(()),
         }
+    }
+    pub fn grab_thumb(&self, x: f32, y: f32) -> Option<f32> {
+        let b = self.body.as_ref()?;
+        let offset = y - b.area.y - b.thumb_top();
+        (b.limit() > 0. && (b.area.right() - 10. ..=b.area.right() + 2.).contains(&x) && (0. ..=b.thumb_height()).contains(&offset)).then_some(offset)
+    }
+    pub fn drag_thumb(&mut self, cx: &Cx, w: &What, top: f32) -> Result<()> {
+        if let Some(b) = self.body.as_mut() {
+            let travel = b.area.h - b.thumb_height();
+            if travel > 0. {
+                b.go(cx, w, ((top - b.area.y) / travel).clamp(0., 1.) * b.limit(), None)?;
+            }
+        }
+        Ok(())
     }
     /// Returns whether there was anything to scroll. The pointer may be anywhere on the page.
     pub fn scroll(&mut self, cx: &Cx, w: &What, by: f32) -> Result<bool> {

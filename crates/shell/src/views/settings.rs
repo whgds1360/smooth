@@ -763,6 +763,7 @@ fn rows(l: &mut List, p: Page) {
             };
             if !f.details || !f.enabled {
                 l.section(t("Плагины", "Plugins", "Wtyczki"));
+                l.button(t("Каталог плагинов", "Plugin catalog", "Katalog wtyczek"), "CactusInHawaii/smooth-plugins", "GitHub", Act::Url("https://github.com/CactusInHawaii/smooth-plugins".into()));
                 if let Some(mut r) = l.card("Frame Rust", &status, 94.0) {
                     if f.enabled {
                         let arrow = r.cut_right(46.0);
@@ -775,13 +776,30 @@ fn rows(l: &mut List, p: Page) {
                 }
                 return;
             }
+            let input = st.draft(Field::PluginSource);
+            l.field(
+                t("Источник плагина", "Plugin source", "Źródło wtyczki"),
+                t("Ссылка на репозиторий или релиз GitHub", "GitHub repository or release URL", "Adres repozytorium lub wydania GitHub"),
+                Field::PluginSource,
+                crate::library::DEFAULT_REPO,
+            );
+            l.note(t(
+                "Оставьте поле пустым для стандартного источника. Из форка можно скачать только копию с проверенной суммой SHA-256.",
+                "Leave blank for the default source. Forks must provide the same verified SHA-256.",
+                "Puste pole przywraca domyślne źródło. Kopia musi mieć zgodną sumę SHA-256.",
+            ));
+            if let Some((page, _)) = crate::library::plugin_source(input) {
+                l.button(page.trim_start_matches("https://github.com/"), "smooth-frame-plugin.exe", "GitHub", Act::Url(page.clone()));
+            } else {
+                l.note(t("Ожидается https://github.com/владелец/репозиторий", "Expected https://github.com/owner/repo", "Wpisz https://github.com/owner/repo"));
+            }
             if !f.ready {
                 l.note(t(
-                    "Плагин живых обоев устанавливается отдельно. Сам Frame Rust можно скачать следующим шагом или указать его папку.",
-                    "Optional plugin. Next, download Frame Rust or select its folder.",
-                    "Opcjonalna wtyczka. Następnie pobierz Frame Rust lub wskaż folder.",
+                    "Smooth скачает плагин для управления живыми обоями из виджета. Сам движок Frame Rust устанавливается отдельно на следующем шаге.",
+                    "Smooth downloads a plugin to control live wallpapers from the widget. The Frame Rust engine is installed separately in the next step.",
+                    "Wtyczka pozwala sterować animowanymi tapetami w widżecie. Silnik Frame Rust instaluje się osobno w następnym kroku.",
                 ));
-                if !f.busy {
+                if !f.busy && crate::library::plugin_source(input).is_some() {
                     l.button(t("Установить плагин?", "Install plugin?", "Zainstalować wtyczkę?"), "Smooth · Frame Rust", t("Установить", "Install", "Zainstaluj"), Act::Frame(A::InstallBridge));
                     l.button(
                         t("Пропустить", "Skip", "Pomiń"),
@@ -817,6 +835,19 @@ fn rows(l: &mut List, p: Page) {
                 } else {
                     t("Скачать Frame Rust?", "Download Frame Rust?", "Pobrać i zainstalować?")
                 };
+                if !delete && !f.copies.contains(&v) {
+                    l.note(t(
+                        "Frame Rust воспроизводит живые обои. Smooth скачает и распакует официальный ZIP для Windows. Если Frame Rust уже установлен, выберите «Указать папку».",
+                        "Frame Rust plays live wallpapers. Smooth downloads and extracts the official Windows ZIP. Already installed? Choose its folder instead.",
+                        "Frame Rust odtwarza animowane tapety. Smooth pobierze i rozpakuje oficjalne archiwum ZIP. Jeśli masz już Frame Rust, wskaż folder.",
+                    ));
+                    l.button(
+                        "GitHub · aliumutidiz/frame-rust",
+                        &format!("frame-rust-v{v}-win64-portable.zip"),
+                        "GitHub",
+                        Act::Url(format!("https://github.com/aliumutidiz/frame-rust/releases/tag/v{v}")),
+                    );
+                }
                 if !delete && v != STABLE {
                     l.note(t("Совместимость не проверена. Некоторые функции могут не работать.", "Untested version. Some features may fail.", "Niektóre funkcje mogą nie działać."))
                 }
@@ -876,7 +907,20 @@ fn rows(l: &mut List, p: Page) {
                 Act::Frame(A::Updates),
             );
             let path = f.path.as_ref().map(|p| p.to_string_lossy().into_owned()).unwrap_or_else(|| "frame-rust.exe".into());
-            l.button(t("Папка Frame Rust", "Frame Rust folder", "Folder Frame Rust"), &path, t("Указать папку", "Choose folder", "Wybierz folder"), Act::Frame(A::Choose));
+            let choose = t("Указать папку", "Choose folder", "Wybierz folder");
+            let title = t("Папка Frame Rust", "Frame Rust folder", "Folder Frame Rust");
+            if let Some(dir) = &f.path {
+                let open = tr("Open folder");
+                let w1 = l.ui.p.measure(choose, 13., 600) + 30.;
+                let w2 = l.ui.p.measure(open, 13., 600) + 30.;
+                if let Some(mut q) = l.row(title, &path, w1 + w2 + 8.) {
+                    l.ui.button(q.cut_right(w1).center(w1, 32.), None, choose, Kind::Normal, Act::Frame(A::Choose));
+                    q.cut_right(8.);
+                    l.ui.button(q.cut_right(w2).center(w2, 32.), None, open, Kind::Normal, Act::Reveal(dir.join("frame-rust.exe").to_string_lossy().into_owned()));
+                }
+            } else {
+                l.button(title, &path, choose, Act::Frame(A::Choose));
+            }
         }
         Page::About => {
             l.section(smooth_core::APP);
@@ -890,6 +934,26 @@ fn rows(l: &mut List, p: Page) {
                 (Stage::Failed(e), _) => l.button(&title, e, tr("Look again"), Act::LookForUpdate),
                 (Stage::Rest, None) if u.looked.is_some() => l.button(&title, &format!("{} · {}", tr("This is the newest version"), last()), tr("Look again"), Act::LookForUpdate),
                 (Stage::Rest, None) => l.button(&title, "", tr("Look for a new one"), Act::LookForUpdate),
+            }
+            use crate::frame::label as t;
+            if let Ok(exe) = std::env::current_exe() {
+                let folder = exe.parent().unwrap_or(&exe).to_string_lossy();
+                l.button(t("Папка Smooth", "Smooth folder", "Folder Smooth"), &folder, tr("Open folder"), Act::Reveal(exe.to_string_lossy().into_owned()));
+            }
+            if crate::install::installed() {
+                l.button(
+                    t("Удаление через Windows", "Uninstall via Windows", "Odinstaluj w Windows"),
+                    t("Найдите Smooth в списке приложений", "Find Smooth in the list of apps", "Znajdź Smooth na liście aplikacji"),
+                    t("Открыть список", "Open apps", "Otwórz listę"),
+                    Act::WindowsApps,
+                );
+            } else {
+                l.button(
+                    t("Установить для текущего пользователя", "Install for this user", "Zainstaluj dla tego użytkownika"),
+                    t("Smooth перезапустится. Удаление через параметры Windows.", "Smooth restarts. Uninstall from Windows Settings.", "Smooth uruchomi się ponownie. Usuń w ustawieniach Windows."),
+                    t("Установить", "Install", "Zainstaluj"),
+                    Act::WindowsInstall,
+                );
             }
             l.toggle(tr("Look for new versions"), tr("Asks GitHub a few times a day; nothing is installed by itself"), cfg.general.updates, |c| c.general.updates ^= true);
             l.note(tr("Free software under the GPL 3.0 licence. An independent project, not connected with Microsoft."));

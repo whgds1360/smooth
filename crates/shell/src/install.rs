@@ -83,6 +83,13 @@ fn update_moves_only_an_enabled_smooth_entry() {
     assert_eq!(updated_startup(Some("custom --try"), false, new), None);
 }
 
+pub fn default_startup() -> Done {
+    if !disabled_by_windows() && util::reg_text(HKEY_CURRENT_USER, RUN, APP).is_none() {
+        util::reg_set_text(HKEY_CURRENT_USER, RUN, APP, &startup_command(&exe()))?;
+    }
+    Ok(())
+}
+
 pub fn set_autostart(on: bool) -> Done {
     if on {
         util::reg_set_text(HKEY_CURRENT_USER, RUN, APP, &startup_command(&exe()))?;
@@ -113,13 +120,31 @@ fn folder(var: &str, rest: &str) -> PathBuf {
 fn home() -> PathBuf {
     folder("LOCALAPPDATA", r"Programs\Smooth")
 }
+pub fn installed() -> bool {
+    home().join("smooth.exe").is_file() && util::reg_text(HKEY_CURRENT_USER, REMOVE, "UninstallString").is_some()
+}
+pub fn start_install() -> Done {
+    let source = std::env::current_exe().map_err(wrong)?;
+    let dest = home().join("smooth.exe");
+    if dest.exists() && source != dest {
+        let prompt = crate::frame::label("Заменить существующую копию Smooth?", "Replace the existing copy of Smooth?", "Zastąpić istniejącą kopię Smooth?");
+        let msg = format!("{prompt}\n{}", dest.display());
+        if unsafe { MessageBoxW(None, &HSTRING::from(msg), w!("Smooth"), MB_YESNO | MB_ICONQUESTION | MB_DEFBUTTON2) } != IDYES {
+            return Ok(());
+        }
+    }
+    Command::new(source).arg("--install").spawn().map_err(wrong)?;
+    Ok(())
+}
 fn shortcut() -> PathBuf {
     folder("APPDATA", r"Microsoft\Windows\Start Menu\Programs\Smooth.lnk")
 }
 
 /// Ask the running copy to leave, and wait until its file is free.
 fn stop(file: &Path) -> Done {
-    call(Call::Quit);
+    if let Some(pid) = call(Call::Quit) {
+        crate::guard::ended(pid, Duration::from_secs(10));
+    }
     for _ in 0..60 {
         if !file.exists() || std::fs::OpenOptions::new().write(true).open(file).is_ok() {
             return Ok(());

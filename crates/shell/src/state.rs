@@ -134,6 +134,7 @@ pub enum Field {
     Timer,
     WifiPassword,
     Town,
+    PluginSource,
     Github,
     Calendar,
     /// A file or address with limits.
@@ -257,6 +258,8 @@ pub enum Act {
     WallPreferences,
     ScreenDay(i64),
     Url(String),
+    WindowsInstall,
+    WindowsApps,
     Reveal(String),
     Copy(String),
     Town(Town),

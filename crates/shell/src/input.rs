@@ -29,6 +29,7 @@ pub struct IslandDrag {
 
 /// What the held mouse button is doing. Screens are given by their input window.
 pub enum Grab {
+    ScrollThumb(Slot, f32),
     None,
     /// Pressed on a place; it counts when released on the same one.
     Press {
@@ -214,6 +215,13 @@ impl App {
                     }
                     _ => {}
                 }
+            }
+            Grab::ScrollThumb(slot, offset) => {
+                let (slot, offset) = (*slot, *offset);
+                let _ = self.screens[n].with(&self.st, self.motion, slot, |cx, s| {
+                    let what = s.what.clone();
+                    s.page.drag_thumb(cx, &what, y - s.rect.y - offset)
+                });
             }
             Grab::Slide(s, r, thick, initial_scale) => {
                 let x = x * self.screens[n].scale / *initial_scale;
@@ -440,6 +448,16 @@ impl App {
             return;
         }
         let Some((slot, place)) = hit else { return };
+        if button == Button::Left {
+            if let Some(offset) = self.screens[n].surface(slot).and_then(|s| {
+                let (lx, ly) = s.local(x, y)?;
+                s.page.grab_thumb(lx, ly)
+            }) {
+                self.grab = Grab::ScrollThumb(slot, offset);
+                win::capture(Some(h));
+                return;
+            }
+        }
         let Some((spot, r)) = place.and_then(|p| self.screens[n].spot(slot, p)).map(|(s, r)| (s.clone(), r)) else {
             if button == Button::Left && slot == Slot::Pop {
                 if let Some(s) = self.screens[n].surface(slot).filter(|s| matches!(s.what, What::Settings(_)) && y < s.rect.y + 56.0) {
@@ -605,6 +623,7 @@ impl App {
                 self.squeeze(n, slot, false);
                 self.feel(n, slot, place, None);
             }
+            Grab::ScrollThumb(..) => self.hover = None,
             Grab::Slide(s, ..) => self.slide_end(&s),
             Grab::Group => {
                 self.dirty |= topic::VIEW;
@@ -672,6 +691,7 @@ impl App {
                     self.feel(n, slot, place, None);
                 }
             }
+            Grab::ScrollThumb(..) => self.hover = None,
             Grab::Slide(s, ..) => self.slide_end(&s),
             Grab::Group => {
                 self.st.moving_group = None;

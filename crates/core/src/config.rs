@@ -480,7 +480,7 @@ impl Default for Bar {
             show_cover: true,
             status_order: StatusGroup::ALL.to_vec(),
             alignment: BTreeMap::new(),
-            order: vec![Disk, Memory, Cpu, Status, Apps, Ai],
+            order: vec![Disk, Memory, Cpu, Status, Apps, Ai, Wallpaper],
             all_screens: true,
             hide: Hide::Never,
             reserve_space: true,

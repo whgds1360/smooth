@@ -53,10 +53,32 @@ use serde_json::json;
 use std::io::{BufRead, Write};
 use std::sync::mpsc::{channel, Sender};
 
-const HASH: &str = match option_env!("SMOOTH_BRIDGE_SHA256") {
-    Some(v) => v,
-    None => "",
-};
+const HASH: &str = "caba6ac305571621c2f1ac612ebb7ea0510f52b23709d2ad5f995189647605e4";
+pub const DEFAULT_REPO: &str = "https://github.com/CactusInHawaii/smooth-plugins";
+pub fn plugin_source(input: &str) -> Option<(String, String)> {
+    let url = if input.trim().is_empty() { DEFAULT_REPO } else { input.trim().trim_end_matches('/') };
+    let parts: Vec<_> = url.strip_prefix("https://github.com/")?.split('/').collect();
+    let (owner, repo, tag) = match parts.as_slice() {
+        [owner, repo] => (*owner, *repo, "frame-rust-v3.9.0-1"),
+        [owner, repo, "releases", "tag", tag] => (*owner, *repo, *tag),
+        _ => return None,
+    };
+    for part in [owner, repo, tag] {
+        if part.is_empty() || matches!(part, "." | "..") || !part.bytes().all(|c| c.is_ascii_alphanumeric() || b"._-".contains(&c)) {
+            return None;
+        }
+    }
+    let base = format!("https://github.com/{owner}/{repo}/releases");
+    Some((format!("{base}/tag/{tag}"), format!("{base}/download/{tag}/smooth-frame-plugin.exe")))
+}
+#[test]
+fn github_plugin_urls() {
+    assert_eq!(plugin_source(""), plugin_source(DEFAULT_REPO));
+    assert_eq!(plugin_source("https://github.com/me/fork/releases/tag/v2").unwrap().1, "https://github.com/me/fork/releases/download/v2/smooth-frame-plugin.exe");
+    for url in ["https://github.com.evil/a/b", "http://github.com/me/fork", "https://github.com/a/..", "https://github.com/me/fork?x"] {
+        assert!(plugin_source(url).is_none());
+    }
+}
 fn bridge_path() -> PathBuf {
     smooth_platform::util::data_dir().join("Bridge").join(HASH).join("frame-ui.exe")
 }
@@ -70,14 +92,14 @@ fn bridge_exe() -> Result<PathBuf, String> {
     }
     Err(label("Установите плагин в настройках Smooth", "Install the plugin in Smooth settings", "Zainstaluj wtyczkę w ustawieniach Smooth").into())
 }
-pub fn install_bridge() -> Result<(), String> {
+pub fn install_bridge(source: &str) -> Result<(), String> {
     if HASH.len() != 64 {
         return Err("Missing plugin digest".into());
     }
     if bridge_exe().is_ok() {
         return Ok(());
     }
-    let url = format!("https://github.com/whgds1360/smooth/releases/download/v{}/smooth-frame-plugin.exe", env!("SMOOTH_VERSION"));
+    let (_, url) = plugin_source(source).ok_or("Invalid GitHub URL")?;
     let bytes = smooth_platform::web::fetch(&url, 64 * 1024 * 1024, |_| {}).map_err(|e| e.to_string())?;
     if smooth_platform::util::sha256(&bytes) != HASH {
         return Err("Plugin SHA-256 mismatch".into());
