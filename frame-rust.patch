@@ -1,0 +1,152 @@
+diff --git a/crates/ui/src/app.rs b/crates/ui/src/app.rs
+index 4fe73d2..36aa517 100644
+--- a/crates/ui/src/app.rs
++++ b/crates/ui/src/app.rs
+@@ -816,7 +816,7 @@ impl UiApp {
+             || frame_scene::resolve_we_assets_dir(settings.we_assets_override.as_deref()).is_some();
+         let watcher = WorkshopFolderWatcher::new(ws_dir);
+         // A run that ends by itself is a test run.
+-        let check_updates_online = config.max_seconds.is_none();
++        let check_updates_online = config.max_seconds.is_none() && !std::env::args().any(|a|a=="--smooth-bridge");
+         let accent = read_windows_accent_palette();
+ 
+         let hotkeys = if settings.global_hotkeys_enabled {
+@@ -998,6 +998,18 @@ impl UiApp {
+             self.open_or_focus_window()?;
+         }
+ 
++        let bridge=std::env::args().any(|a|a=="--smooth-bridge");
++        let (smooth_tx,smooth_rx)=std::sync::mpsc::channel::<serde_json::Value>();
++        let mut last_smooth=String::new();
++        if bridge{
++            std::thread::spawn(move||{
++                use std::io::BufRead;
++                for line in std::io::stdin().lock().lines().map_while(Result::ok){
++                    if let Ok(cmd)=serde_json::from_str(&line){if smooth_tx.send(cmd).is_err(){return}}
++                }
++                let _=smooth_tx.send(serde_json::json!({"cmd":"disconnect"}));
++            });
++        }
+         let started = Instant::now();
+         let mut last_telemetry = Instant::now();
+         let mut last_workshop_watch = Instant::now();
+@@ -1052,6 +1064,17 @@ impl UiApp {
+                 pump_thread_messages();
+             }
+ 
++            if bridge{
++                let mut changed=false;
++                while let Ok(cmd)=smooth_rx.try_recv(){
++                    changed=true;
++                    if let Err(e)=self.smooth_command(cmd){
++                        smooth_send(&serde_json::json!({"error":e}).to_string());
++                    }
++                }
++                let state=self.smooth_state().to_string();
++                if changed||state!=last_smooth{smooth_send(&state); last_smooth=state;}
++            }
+             // 2. Drain IPC messages from WebView2.
+             let pending_ipc: Vec<UiRequest> = self
+                 .ipc_inbox
+@@ -1581,7 +1604,7 @@ impl UiApp {
+                 .single_instance
+                 .as_ref()
+                 .map(SingleInstanceGuard::activate_event);
+-            if wait_for_ui_messages_or_event(timeout_ms, wake_handle) {
++            if wait_for_ui_messages_or_event(if bridge{timeout_ms.min(100)}else{timeout_ms}, wake_handle) {
+                 tracing::info!("duplicate frame-rust launch detected; restoring existing window");
+                 if let Err(err) = self.open_or_focus_window() {
+                     tracing::error!("failed to restore UI window on activation: {err}");
+@@ -5575,3 +5598,63 @@ mod tests {
+         assert_eq!(rotation_targets(&s, Some(&both)), [D1, D2]);
+     }
+ }
++
++fn smooth_send(s:&str){
++ use std::io::Write;
++ let mut out=std::io::stdout().lock();
++ let _=writeln!(out,"SMOOTH {s}");
++ let _=out.flush();
++}
++impl UiApp{
++ fn smooth_state(&self)->serde_json::Value{
++  let Some(p)=self.supervisor.active_path() else{return serde_json::json!({"path":null})};
++  let audio=self.settings.audio_override_for_path(p);
++  let key=normalize_wallpaper_key(p);
++  let item=self.library.iter().find(|w|w.norm_key==key);
++  serde_json::json!({"canMusic":item.is_some_and(|w|w.can_add_music),"definitions":item.map(|w|&w.properties),"kind":item.map(|w|&w.wallpaper_type),"title":item.map(|w|&w.title),"music":audio.music_path,"path":p,"paused":self.supervisor.is_paused(),"muted":audio.muted,"volume":audio.volume.unwrap_or(self.settings.master_volume),"fps":self.settings.target_fps,"display":self.settings.display_override_for_path(p),"properties":self.settings.property_overrides_for_path(p)})
++ }
++ fn smooth_command(&mut self,v:serde_json::Value)->Result<(),String>{
++  let cmd=v["cmd"].as_str().unwrap_or("");
++  match cmd{
++   "disconnect"=>{self.running=false;return Ok(())}
++   "show"=>return self.open_or_focus_window(),
++   "pause"=>{self.handle_ipc(UiRequest::TogglePause);return Ok(())}
++   _=>{}
++  }
++  let path=PathBuf::from(v["path"].as_str().ok_or("Missing path")?);
++  if cmd=="play"{
++    if !path.is_absolute()||!path.exists(){return Err("Wallpaper unavailable".into())}
++    self.pending_auto_resume=None;
++    self.handle_ipc(UiRequest::ApplyWallpaper{path:path.to_string_lossy().into_owned(),title:None,monitor_key:None,save_default:Some(true)});
++    if !self.supervisor.has_active_path(&normalize_wallpaper_key(&path)){return Err("Frame Rust could not apply this wallpaper".into())}
++    return Ok(())
++  }
++  let key=normalize_wallpaper_key(&path);
++  if !self.supervisor.has_active_path(&key){return Err("Wallpaper changed in Frame Rust".into())}
++  if cmd=="music"||cmd=="clearMusic"{
++    let path=path.to_string_lossy().into_owned();
++    self.handle_ipc(if cmd=="music"{UiRequest::PickWallpaperMusic{path}}else{UiRequest::ClearWallpaperMusic{path}});
++    return Ok(())
++  }
++  if cmd=="sound"{
++    self.handle_ipc(UiRequest::SaveWallpaperAudio{path:path.to_string_lossy().into_owned(),muted:v["muted"].as_bool().unwrap_or(false),volume:v["volume"].as_u64().map(|n|n.min(100) as u8),apply_now:Some(true)});
++    return Ok(())
++  }
++  if cmd!="edit"{return Err("Unknown request".into())}
++  let mut display=serde_json::to_value(self.settings.display_override_for_path(&path)).map_err(|e|e.to_string())?;
++  if let Some(fields)=v["display"].as_object(){for(k,val)in fields{if k=="stop_after"||display.get(k).is_some(){display[k]=val.clone()}}}
++  let updated=serde_json::from_value(display).map_err(|e|e.to_string())?;
++  self.settings.set_full_display_override_for_path(&path,updated);
++  if let Some(fps)=v["fps"].as_u64(){self.settings.target_fps=fps.clamp(1,240) as u32;}
++  if let Some(props)=v["properties"].as_object(){
++   let mut merged=self.settings.property_overrides_for_path(&path);
++   for(k,val)in props{merged.insert(k.clone(),val.clone());}
++   self.settings.set_property_overrides_for_path(&path,merged);
++  }
++  self.settings.save(&self.config_path)?;
++  self.sync_library_overrides();
++  let result=self.supervisor.reload_wallpaper(&key,&self.settings);
++  self.push_state_to_ui(None);
++  result
++ }
++}
+diff --git a/crates/ui/src/main.rs b/crates/ui/src/main.rs
+index b02b5f6..af4949c 100644
+--- a/crates/ui/src/main.rs
++++ b/crates/ui/src/main.rs
+@@ -226,6 +226,7 @@ fn main() {
+                 return;
+             }
+             Err(err) => {
++                if args.iter().any(|a| a=="--smooth-bridge"){return}
+                 tracing::warn!("single-instance check failed ({err}); continuing launch");
+                 None
+             }
+diff --git a/crates/ui/src/supervisor.rs b/crates/ui/src/supervisor.rs
+index 37a9d01..0f06567 100644
+--- a/crates/ui/src/supervisor.rs
++++ b/crates/ui/src/supervisor.rs
+@@ -2329,6 +2329,7 @@ impl Drop for WallpaperSupervisor {
+ #[cfg(windows)]
+ #[must_use]
+ pub fn resolve_worker_executable() -> PathBuf {
++    if std::env::args().any(|a|a=="--smooth-bridge") {if let Some(p)=std::env::var_os("SMOOTH_FRAME_TOOLS"){return PathBuf::from(p);}}
+     if let Ok(exe) = std::env::current_exe()
+         && let Some(dir) = exe.parent()
+     {
+@@ -3031,3 +3032,4 @@ mod tests {
+         assert!(sup.retiring.is_empty());
+     }
+ }
++
